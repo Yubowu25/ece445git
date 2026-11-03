@@ -1,13 +1,20 @@
 PORT ?= /dev/ttyACM0
-FQBN  = esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB
+FQBN ?= esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB
+ARDUINO_CLI ?= arduino-cli
 
-flash:
-	arduino-cli compile --fqbn $(FQBN) . && arduino-cli upload --fqbn $(FQBN) --port $(PORT) .
+build:
+	$(ARDUINO_CLI) compile --fqbn $(FQBN) --build-path ../.build/esp32c6 .
+
+flash: build
+	$(ARDUINO_CLI) upload --fqbn $(FQBN) --input-dir ../.build/esp32c6 --port $(PORT) .
 
 view:
-	uv run view.py --port $(PORT)
+	uv run view.py --port $(PORT) --console
+
+demo:
+	python3 view.py --demo
 
 monitor:
-	arduino-cli monitor --port $(PORT) --config baudrate=115200
+	$(ARDUINO_CLI) monitor --port $(PORT) --config baudrate=115200
 
-.PHONY: flash view monitor
+.PHONY: build flash view demo monitor
