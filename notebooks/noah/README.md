@@ -6,3 +6,12 @@
 # 2026-10-14
 
 - Created the first design for joints and printed them out. Referenced file(s) are labeled "Joint1"
+
+# 2026-10-29
+
+- Fixed the first design issues (cables of the servos not accounted for, better tolerancing on washers) and printed and assembled
+
+# 2026-11-02
+
+- Base design and base joint connector designed and printed
+- Tested and verified the servos are able to move while attached to the joints
