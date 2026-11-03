@@ -2,6 +2,8 @@
 
 Automatic solder-fume extractor positioning project (Team 12).
 
+For step-by-step operating instructions, start with the [quick-start guide](thermal_cam/QUICKSTART.md).
+
 The [thermal camera and tracking test package](thermal_cam/README.md) targets the
 ESP32-C6-DevKitC-1 prototype in this repository. It includes thermal localization,
 two-link inverse kinematics, gated servo PWM, a browser viewer, and hardware-free
