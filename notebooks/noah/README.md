@@ -15,3 +15,8 @@
 
 - Base design and base joint connector designed and printed
 - Tested and verified the servos are able to move while attached to the joints
+
+# 2026-11-03
+
+- Fixes for base and joint connector, designed and printed
+- Assembled all existing parts of the arm
