@@ -36,6 +36,7 @@ void fixture(bool closedStop = true) {
   useRealCamera = true;
   incoming = CameraSample{}; simulated = CameraSample{};
   calibration = Calibration{}; motion = MotionController{};
+  edgeFilter = true;
   shoulderFeedback = FeedbackCalibration{}; elbowFeedback = FeedbackCalibration{};
   feedback = FeedbackSample{};
   feedback1Mv = feedback2Mv = 0;
@@ -315,6 +316,40 @@ int main(int argc, char** argv) {
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   bootAndBenchTests();
+  fixture(); send("demopair 500 2500");
+  check(benchMode && pwmMask==3 && benchJoint==3, "pair demo enables both detached channels");
+  check(stub::pwmDuty[PIN_SHOULDER]==dutyFor(500) && stub::pwmDuty[PIN_ELBOW]==dutyFor(2500), "pair axes use independent pulses");
+  check(property(status(), "bench_joint")=="\"both\"" && property(status(), "servo2_us")=="2500.000", "pair diagnostics report both outputs");
+  send("demopair 1700 1300");
+  check(stub::pwmDuty[PIN_SHOULDER]==dutyFor(1700) && stub::pwmDuty[PIN_ELBOW]==dutyFor(1300), "pair commands update both axes");
+  stub::now=benchActivityAt+10000U; loop(); check(outputsOff(), "pair timeout disables both");
+  for (const char* command : {"demopair 499 1500", "demopair 1500 2501", "demopair nan 1500"}) {
+    fixture(); send(command); check(outputsOff(), "invalid pair pulse rejected");
+  }
+  fixture(false); send("demopair 1500 1500"); check(outputsOff(), "pair requires stop input");
+  fixture(); send("source sim"); send("demopair 1500 1500"); check(outputsOff(), "pair rejects simulation");
+  fixture(); send("demopair 1500 1500"); stub::digital[PIN_STOP]=HIGH; loop(); check(outputsOff(), "open stop disables pair");
+  fixture(); stub::writeSucceeds=false; send("demopair 1500 1500"); check(outputsOff(), "pair PWM failure disables both");
+  fixture(); send("edgefilter off");
+  check(!edgeFilter && !calibration.confirmed, "edge experiment invalidates calibration");
+  send("arm"); check(outputsOff(), "edge-filter-off cannot arm full tracking");
+  send("benchdemo elbow 1500"); send("edgefilter on");
+  check(!edgeFilter, "edge filter cannot change while PWM active");
+  send("stop"); send("edgefilter on"); check(edgeFilter, "edge filter restored while stopped");
+  for (const char* command : {"benchdemo elbow 500", "benchdemo elbow 2500"}) {
+    fixture(); send(command);
+    check(benchMode && pwmMask == 2 && !stub::pwmAttached[PIN_SHOULDER], "full demo enables elbow only");
+    check(stub::pwmDuty[PIN_ELBOW] == dutyFor(benchPulse), "full demo pulse reaches output");
+    stub::now = benchActivityAt + 10000U; loop();
+    check(outputsOff(), "full demo retains timeout");
+  }
+  for (const char* command : {"benchdemo elbow 499", "benchdemo elbow 2501", "benchdemo shoulder 1500", "benchdemo elbow nan"}) {
+    fixture(); send(command); check(outputsOff(), "full demo rejects invalid pulse or joint");
+  }
+  fixture(false); send("benchdemo elbow 1500"); check(outputsOff(), "full demo requires stop input");
+  fixture(); send("source sim"); send("benchdemo elbow 1500"); check(outputsOff(), "full demo rejects synthetic source");
+  fixture(); send("benchdemo elbow 1500"); stub::digital[PIN_STOP] = HIGH; loop();
+  check(outputsOff() && motion.state == MotionState::Fault, "full demo faults on stop opening");
   feedbackCommandsAndAdcTests();
   armingAndFaultTests();
   simulationIsolationTests();

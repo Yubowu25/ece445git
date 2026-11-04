@@ -1,6 +1,7 @@
 # Thermal tip tracking: ESP32-C6 bench prototype
 
 For a short operating procedure, start with [QUICKSTART.md](QUICKSTART.md).
+For the detached two-servo image-following demo, see [MOTOR_DEMO.md](MOTOR_DEMO.md).
 
 This extends the repository's ESP32-C6-DevKitC-1 + MLX90640 camera streamer.
 Detection, inverse kinematics, and tracking run on the C6; the PC displays and

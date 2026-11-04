@@ -27,6 +27,7 @@ static std::atomic<bool> useRealCamera{true};
 static CameraSample incoming, simulated;
 static DetectionWorkspace scratch;
 static Calibration calibration;
+static bool edgeFilter = true;
 static MotionController motion;
 static FeedbackCalibration shoulderFeedback, elbowFeedback;
 static FeedbackSample feedback;
@@ -34,7 +35,7 @@ static float feedback1Mv=0, feedback2Mv=0;
 static uint32_t lastFeedbackAt=0, mismatchSince=0, benchActivityAt=0;
 static bool feedbackSampled=false, mismatchActive=false, benchMode=false;
 static int pwmMask=0, benchJoint=0;
-static float benchPulse=1500;
+static float benchPulse=1500, benchPulse2=1500;
 static Detection detection;
 static uint32_t lastAcquiredAt=0, lastRealReceivedAt=0, lastMotionAt=0;
 static uint32_t lastSimulationAt=0, lastStatusAt=0, acceptedFrames=0, frameWindowAt=0;
@@ -142,7 +143,7 @@ static void acceptFrame(const CameraSample& sample) {
     stableFrames=0; detection.status=DetectionStatus::InvalidFrame; motion.hold();
     message(sample.error==-100?"camera missing: check SDA23/SCL22/3V3/GND":"camera read error; HOLD"); return;
   }
-  detection=detect(sample.frame,calibration,scratch);
+  detection=detect(sample.frame,calibration,scratch,!edgeFilter);
   if (millis()-sample.acquiredAt>250 || detection.status==DetectionStatus::InvalidFrame) {
     detection.status=DetectionStatus::InvalidFrame; stableFrames=0; motion.hold();
     message("stale (>250ms), nonfinite or incomplete frame; HOLD"); return;
@@ -186,6 +187,13 @@ static void handleCommand(char* line) {
   const char* verb=words[0];
   if (!strcmp(verb,"stop")&&count==1) { stopMotion(); message("DISARMED; PWM off; supply power requires hardware stop"); }
   else if (!strcmp(verb,"status")&&count==1) statusRequested=true;
+  else if (!strcmp(verb,"edgefilter")&&count==2&&(!strcmp(words[1],"on")||!strcmp(words[1],"off"))) {
+    if (pwmAttached||motion.state==MotionState::Track||motion.state==MotionState::Hold) {
+      message("stop before changing edge filter"); return;
+    }
+    edgeFilter=!strcmp(words[1],"on"); calibration.confirmed=false; stableFrames=0; haveFrame=false;
+    message(edgeFilter?"edge filter ON":"edge filter OFF: partial regions accepted; full-arm arming blocked");
+  }
   else if (!strcmp(verb,"help")&&count==1) message("bench shoulder|elbow US; fbcal shoulder|elbow MV1 DEG1 MV2 DEG2; fbreset; source real|sim; sim tip U V|move|none|two|edge; park [X Y]; map A B C D OX OY; yaw DEG; calibrate; dryrun; arm; stop; clear; stream on|off; status");
   else if (!strcmp(verb,"source")&&count==2&&(!strcmp(words[1],"real")||!strcmp(words[1],"sim"))) {
     stopMotion(); useRealCamera=!strcmp(words[1],"real"); calibration.confirmed=false;
@@ -194,12 +202,34 @@ static void handleCommand(char* line) {
     if (cameraQueue) xQueueReset(cameraQueue);
     message(useRealCamera?"REAL camera; calibration confirmation reset":"SIM camera; all physical servo PWM disabled");
   }
-  else if (!strcmp(verb,"bench")&&count==3) {
+  else if (!strcmp(verb,"demopair")&&count==3) {
+    float shoulderUs, elbowUs;
+    if (!useRealCamera||!interlockHealthy()||!number(words[1],shoulderUs)||!number(words[2],elbowUs)||
+        shoulderUs<500||shoulderUs>2500||elbowUs<500||elbowUs>2500||
+        motion.state==MotionState::Track||motion.state==MotionState::Hold||motion.state==MotionState::Fault) {
+      message("demopair requires detached servos, real source, closed stop, cleared state, two 500..2500us pulses"); return;
+    }
+    if (!(benchMode&&benchJoint==3&&pwmMask==3)) {
+      stopMotion();
+      if (!ledcAttach(PIN_SHOULDER,50,PWM_BITS)) { motion.fault(); return; }
+      pwmMask=1;
+      if (!ledcAttach(PIN_ELBOW,50,PWM_BITS)) { disablePwm(); motion.fault(); return; }
+      pwmMask=3; pwmAttached=true;
+    }
+    if (!ledcWrite(PIN_SHOULDER,dutyFor(shoulderUs))||!ledcWrite(PIN_ELBOW,dutyFor(elbowUs))) {
+      disablePwm(); benchMode=false; motion.fault(); message("FAULT: demo PWM write failed"); return;
+    }
+    benchJoint=3; benchPulse=shoulderUs; benchPulse2=elbowUs;
+    benchMode=true; benchActivityAt=millis();
+    message("BENCH: detached two-axis demo; stop or 10s timeout disables both outputs");
+  }
+  else if ((!strcmp(verb,"bench")||!strcmp(verb,"benchdemo"))&&count==3) {
+    const bool fullDemo=!strcmp(verb,"benchdemo"); // Detached GPIO19 servo only.
     float pulse;
     const bool shoulder=!strcmp(words[1],"shoulder"), elbow=!strcmp(words[1],"elbow");
-    if (!useRealCamera||!interlockHealthy()||(!shoulder&&!elbow)||!number(words[2],pulse)||pulse<1000||pulse>2000||
+    if (!useRealCamera||!interlockHealthy()||(!shoulder&&!elbow)||(fullDemo&&!elbow)||!number(words[2],pulse)||pulse<(fullDemo?500:1000)||pulse>(fullDemo?2500:2000)||
         motion.state==MotionState::Track||motion.state==MotionState::Hold||motion.state==MotionState::Fault) {
-      message("bench: unload/remove arm links; real source, closed stop20, cleared state, shoulder|elbow 1000..2000us required"); return;
+      message("unload/remove links; real source, closed stop20, cleared state; bench shoulder|elbow 1000..2000us; benchdemo elbow 500..2500us"); return;
     }
     stopMotion(); // Acknowledged pose is invalid after commissioning motion.
     benchJoint=shoulder?1:2; benchPulse=pulse;
@@ -272,6 +302,7 @@ static void handleCommand(char* line) {
     } else message("dryrun needs 3 valid frames, known park and cleared FAULT");
   }
   else if (!strcmp(verb,"arm")&&count==1) {
+    if (!edgeFilter) { message("arm blocked: restore edgefilter on and recalibrate first"); return; }
     if (!useRealCamera) { message("arm rejected for synthetic source; use dryrun"); return; }
     if (benchMode||!feedbackMatchesCommand(feedback,motion.joints,millis())||!inWorkspace(forward(feedback.joints))) {
       message("arm needs bench stopped, measured pose in workspace, and joints within 5deg of park/held command"); return;
@@ -307,6 +338,8 @@ static void jsonNumber(char* out,size_t size,float value,bool present=true) {
 }
 static void buildStatus(uint32_t now) {
   const bool usable=haveFrame&&detection.valid()&&now-lastAcquiredAt<=250;
+  const bool visibleCentroid=haveFrame&&now-lastAcquiredAt<=250&&
+    (detection.valid()||detection.status==DetectionStatus::Clipped);
   const Point target=motion.targetPosition(detection.error); Joints targetJoints{};
   const bool reachable=usable&&inWorkspace(target)&&inverse(target,targetJoints);
   float u1=0,u2=0; const bool pose=motion.poseConfirmed&&servoPulses(motion.joints,u1,u2);
@@ -314,11 +347,11 @@ static void buildStatus(uint32_t now) {
   const bool feedbackCalibrated=shoulderFeedback.calibrated&&elbowFeedback.calibrated;
   char u[24],v[24],ex[24],ey[24],q1[24],q2[24],p1[24],p2[24],t1[24],t2[24];
   char m1[24],m2[24],mv1[24],mv2[24],e1[24],e2[24];
-  jsonNumber(u,sizeof u,detection.u,usable); jsonNumber(v,sizeof v,detection.v,usable);
+  jsonNumber(u,sizeof u,detection.u,visibleCentroid); jsonNumber(v,sizeof v,detection.v,visibleCentroid);
   jsonNumber(ex,sizeof ex,detection.error.x,usable); jsonNumber(ey,sizeof ey,detection.error.y,usable);
   jsonNumber(q1,sizeof q1,motion.joints.q1*RAD_TO_DEGREES,pose); jsonNumber(q2,sizeof q2,motion.joints.q2*RAD_TO_DEGREES,pose);
-  jsonNumber(p1,sizeof p1,benchMode&&benchJoint==1?benchPulse:u1,pose||(benchMode&&benchJoint==1));
-  jsonNumber(p2,sizeof p2,benchMode&&benchJoint==2?benchPulse:u2,pose||(benchMode&&benchJoint==2));
+  jsonNumber(p1,sizeof p1,benchMode&&(benchJoint&1)?benchPulse:u1,pose||(benchMode&&(benchJoint&1)));
+  jsonNumber(p2,sizeof p2,benchMode&&(benchJoint&2)?(benchJoint==3?benchPulse2:benchPulse):u2,pose||(benchMode&&(benchJoint&2)));
   jsonNumber(t1,sizeof t1,targetJoints.q1*RAD_TO_DEGREES,reachable); jsonNumber(t2,sizeof t2,targetJoints.q2*RAD_TO_DEGREES,reachable);
   jsonNumber(m1,sizeof m1,feedback.joints.q1*RAD_TO_DEGREES,measured);
   jsonNumber(m2,sizeof m2,feedback.joints.q2*RAD_TO_DEGREES,measured);
@@ -337,7 +370,7 @@ static void buildStatus(uint32_t now) {
     static_cast<unsigned long>(feedbackSampled?now-feedback.sampledAt:0),mv1,mv2,e1,e2,
     calibration.confirmed?"true":"false",pose?"true":"false",pwmAttached?"true":"false",dryRun?"true":"false",
     interlockHealthy()?"true":"false",static_cast<unsigned long>(haveFrame?now-lastAcquiredAt:0),frameRate,motion.position.x,motion.position.y,
-    benchMode?(benchJoint==1?"\"shoulder\"":"\"elbow\""):"null",benchMode?benchPulse:0.0f);
+    benchMode?(benchJoint==3?"\"both\"":(benchJoint==1?"\"shoulder\"":"\"elbow\"")):"null",benchMode?benchPulse:0.0f);
   txLength=n>0&&n<static_cast<int>(sizeof tx)?static_cast<size_t>(n):0; txPosition=0;
 }
 static void pumpSerial(uint32_t now) {
@@ -352,9 +385,13 @@ static void pumpSerial(uint32_t now) {
       rawPending=false;
     }
   }
-  const int available=Serial.availableForWrite();
-  if (available>0&&txPosition<txLength) {
-    size_t count=txLength-txPosition; if (count>256) count=256; if (count>static_cast<size_t>(available)) count=available;
+  // HWCDC's connection check re-primes USB TX after a transient disconnect.
+  // availableForWrite() alone cannot recover once the ring buffer is full.
+#if defined(ARDUINO_ARCH_ESP32)
+  if (!Serial) return;
+#endif
+  if (txPosition<txLength) {
+    size_t count=txLength-txPosition; if (count>256) count=256;
     txPosition+=Serial.write(reinterpret_cast<const uint8_t*>(tx+txPosition),count);
   }
 }
@@ -365,6 +402,9 @@ void setup() {
   analogSetPinAttenuation(PIN_FB_SHOULDER,ADC_11db);
   analogSetPinAttenuation(PIN_FB_ELBOW,ADC_11db);
   Serial.begin(115200); // No waiting for USB: supervision runs even without a PC.
+#if defined(ARDUINO_ARCH_ESP32)
+  Serial.setTxTimeoutMs(1); // Bound retries while allowing HWCDC to re-prime a full TX queue.
+#endif
   cameraQueue=xQueueCreate(1,sizeof(CameraSample)); vTaskPrioritySet(nullptr,2);
   if (!cameraQueue||xTaskCreate(cameraTask,"thermal",12288,nullptr,1,nullptr)!=pdPASS) { motion.fault(); message("FAULT: camera task/queue allocation failed"); }
   frameWindowAt=millis(); lastMotionAt=millis();

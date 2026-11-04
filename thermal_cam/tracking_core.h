@@ -87,7 +87,7 @@ inline bool finitePoint(Point p) {
 }
 
 inline Detection detect(const float* frame, const Calibration& calibration,
-                        DetectionWorkspace& scratch) {
+                        DetectionWorkspace& scratch, bool allowClipped = false) {
   Detection result;
   if (frame == nullptr || !std::isfinite(calibration.a) ||
       !std::isfinite(calibration.b) || !std::isfinite(calibration.c) ||
@@ -180,10 +180,6 @@ inline Detection detect(const float* frame, const Calibration& calibration,
   }
 
   if (candidates == 0) return result;
-  if (selectedClipped) {
-    result.status = DetectionStatus::Clipped;
-    return result;
-  }
   if (result.pixels > 160) {
     result.status = DetectionStatus::TooLarge;
     return result;
@@ -203,7 +199,9 @@ inline Detection detect(const float* frame, const Calibration& calibration,
   // offset. It estimates the working tip only after calibration with the real
   // iron at a fixed orientation. The hottest pixel/centroid alone is not proof
   // of tip location; rotating the iron can invalidate that endpoint offset.
-  result.status = DetectionStatus::Valid;
+  // Preserve the partial centroid for detached-servo demonstrations/display.
+  // Clipped remains invalid for calibrated arm motion via valid().
+  result.status = selectedClipped && !allowClipped ? DetectionStatus::Clipped : DetectionStatus::Valid;
   return result;
 }
 

@@ -78,7 +78,7 @@ def parse_line(line):
                 return None
             result[key] = data.get(key)
         result["actual_joint_feedback"] = data.get("actual_joint_feedback", False)
-        if data.get("bench_joint") not in (None, "shoulder", "elbow"):
+        if data.get("bench_joint") not in (None, "shoulder", "elbow", "both"):
             return None
         result["bench_joint"] = data.get("bench_joint")
         for key in ("u", "v", "ex_mm", "ey_mm", "q1_cmd_deg", "q2_cmd_deg",
@@ -223,8 +223,13 @@ def reader(port, baud, record_path=None, pending=None, connected=None):
     recording = Path(record_path).open("a", encoding="ascii", errors="replace") if record_path else None
     while True:
         try:
-            # Plain open. Changing DTR/RTS here would reset the board through its USB-Serial-JTAG.
-            with serial.Serial(port, baud, timeout=.1 if pending is not None else 1, write_timeout=.5) as s:
+            # Set control lines before opening: pyserial defaults assert both,
+            # which can stall this board's native USB-Serial/JTAG connection.
+            connection = serial.Serial(None, baud, timeout=.1 if pending is not None else 1, write_timeout=.5)
+            connection.dtr = False
+            connection.rts = False
+            connection.port = port
+            with connection as s:
                 s.reset_input_buffer()
                 discard_pending(pending)  # Never send stale commands after reconnecting.
                 if connected is not None:
@@ -372,7 +377,7 @@ function telemetry(){
   $('joint_error').textContent=feedback.valid?`Command − measured: shoulder ${fmt(d.joint1_error_deg)}° · elbow ${fmt(d.joint2_error_deg)}°`:'Command − measured: —';
   $('feedback_raw').textContent=d.source==='real'?`Feedback ADC nodes (after divider): shoulder ${fmt(d.feedback1_mv,0)} mV · elbow ${fmt(d.feedback2_mv,0)} mV`+(feedback.age>100?' · last reading (stale)':''):'Feedback ADC nodes: unavailable for simulated input';
   $('source').textContent=(d.source==='sim'?'SIMULATED INPUT — no measured target. Desktop --demo previews the display; firmware simulation tests the controller.':'Camera input. Target and commanded angles are requests; measured angles use calibrated analog feedback when available.')+(d.pose_confirmed?'':' Commanded pose is unconfirmed; target geometry uses measured joints when valid, otherwise nominal park.')+(typeof d.motor_outputs==='boolean'?` Physical servo PWM: ${d.motor_outputs?'ON':'off'}.`:'');
-  return !stale&&d.detection==='valid'&&finite(d.u)&&finite(d.v)?d:null;
+  return !stale&&['valid','clipped'].includes(d.detection)&&finite(d.u)&&finite(d.v)?d:null;
 }
 function draw(){
   const marker=telemetry();
@@ -385,7 +390,7 @@ function draw(){
   ctx.save();ctx.imageSmoothingEnabled=true;ctx.translate(v.width,0);ctx.scale(-1,1);ctx.drawImage(off,0,0,v.width,v.height);ctx.restore();  // mirrored
   const cw=v.width/W,ch=v.height/H;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(v.width/2-cw/2,v.height/2-ch/2,cw,ch);
   if(marker){const x=(W-marker.u-.5)*cw,y=(marker.v+.5)*ch;
-    ctx.strokeStyle='#00ffe0';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle=marker.detection==='clipped'?'#ff9900':'#00ffe0';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.stroke();
     ctx.beginPath();ctx.moveTo(x-18,y);ctx.lineTo(x+18,y);ctx.moveTo(x,y-18);ctx.lineTo(x,y+18);ctx.stroke();}
   $('lo').textContent=lo.toFixed(1)+' °C';$('hi').textContent=hi.toFixed(1)+' °C';
   const c=(px[11*W+15]+px[11*W+16]+px[12*W+15]+px[12*W+16])/4;

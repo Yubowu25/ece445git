@@ -88,6 +88,15 @@ void detectionTests() {
   rectangle(0, 11, 2, 1);
   check(detect(frame, calibration, scratch).status == DetectionStatus::Clipped,
         "edge-clipped region rejected");
+  found = detect(frame, calibration, scratch);
+  check(!found.valid() && near(found.u, .5f) && near(found.v, 11.0f),
+        "partial centroid available for demo without validating arm tracking");
+  found = detect(frame, calibration, scratch, true);
+  check(found.valid() && near(found.u, .5f), "explicit edge-filter-off accepts border target");
+  background();
+  rectangle(0, 3, 19, 9);
+  check(detect(frame, calibration, scratch).status == DetectionStatus::TooLarge,
+        "oversized edge region remains rejected for demo");
 
   background();
   rectangle(3, 3, 19, 9);
