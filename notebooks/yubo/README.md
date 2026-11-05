@@ -143,10 +143,153 @@ Identified components to source from Mouser or DigiKey based on stock. Reported 
 
 The DigiKey order lists 39 lines and 103 parts, with a $58.16 subtotal. This does not include the Mouser order or other project costs. Tracking fitted quantities, spares, and sources in the [BOM](<../../resources/ECE445_board_BOM - MASTER BOM.csv>). Still need to track the Coilcraft samples and distributor shipments.
 
+## 10/22
+
+**Objective:** adapt the V3.3 board for the free ESP32-S3-WROOM-1-N16 from the ECE Shop.
+
+V4 was primarily a module swap from V3.3. Replaced the external-antenna ESP32-S3-WROOM-1U with the onboard-antenna ESP32-S3-WROOM-1-N16, updated the footprint, and moved nearby passives to give the antenna clearance [R5](#r5), [R6](#r6). Sent a Gerber package to the TA for the extra PCB ordering round. The correspondence confirms the handoff but does not identify the exact board revision in the attachment.
+
+The layout has 732 tracks and 158 vias, with motor routes around 2-2.5 mm wide. Need to check copper thickness, connector ratings, and the rest of the motor power path too.
+
+Also discussed a smaller backup board using USB for logic power and a separate 6 V bench supply for the motors. The backup remained unrouted.
+
+## 10/26
+
+**Objective:** plan board assembly.
+
+Plan to stencil solder paste and reflow the SMD parts first, then hand solder the connectors, headers, and relay. Need to check diode polarity, IC pin 1, and connector orientation before reflow. The small USB/PD packages will be hard to inspect underneath.
+
+## 10/29
+
+**Objective:** review the board and make a bring-up plan.
+
+Checked power distribution and whether the motor outputs stay off during reset. Plan to check for shorts before powering it, then test logic power and programming before enabling the motor rail. Relay, PWM, and individual servo tests should come before running the full arm.
+
+Remaining checks included rail voltages under load, peak servo current, converter temperature, footprint fit, antenna clearance, and deliberate restart after an E-stop.
+
+## 11/2
+
+**Objective:** re-place Mouser order for our PCB components.
+
+Our Mouser order, initially placed on October 17, had been stalled for weeks because the original D4 Schottky diode, BAT54WS-7-F [R17](#r17), went out of stock before the order could be placed. Placed a new Mouser order with BAT54WS-TP [R17](#r17), which was in stock.
+
+## 11/3
+
+**Objective:** collect free parts for the board from ECE Shop.
+
+Following our BOM sheet, collected headers, LEDs, transistors, and terminals for board assembly from the free part drawers in the ECE shop.
+
+## 11/4 - Progress Demo
+
+**Objective:** finish individual progress report.
+
+Finished my [individual progress report](<../../resources/Individual Progress Report.pdf>). Documented the USB-PD input, 3.3 V and 6 V converters, ESP32/camera connections, PWM buffers, feedback, and relay/E-stop. We have not assembled the PCB yet because of the parts delay. Need to get assembly and testing done before the mock demo.
+
+The V3.3 design submitted in Round 3 uses a USB-C PD input of up to 15 V to feed separate logic and motor bucks. The relay switches servo power while the logic stays on. Figure 1 shows that design as carried forward into V4 with the onboard-antenna ESP32 module.
+
+```mermaid
+flowchart LR
+    C[USB-C J5] --> P[U7 PD sink and power switch]
+    P --> B[TP2 PD_BUS]
+    B --> L[U10 logic buck]
+    L --> M[TP3 3.3 V / ESP32 / camera]
+    B --> V[U11 motor buck / TP4 raw 6 V]
+    V --> F[F1 and K1 switched power]
+    F --> S[J8/J9 servo power]
+    E[NC E-stop / START / hold contact] --> K[K1 coil circuit]
+    A[ESP32 ARM_PERMIT] --> Q[Q1 coil driver]
+    Q --> K
+    M --> W[U3/U4 PWM buffers]
+    W --> S
+    S --> D[Feedback divider and U12]
+    D --> M
+```
+
+**Figure 1:** V3.3 controller architecture shown on V4, based on the V4 schematic and progress report. Ground connections omitted for clarity.
+
+![Logic and motor power conversion schematic](figures/power-conversion.png)
+
+**Figure 2:** power conversion carried over from V3.3, from progress report printed page 3, original Figure 3. Separate bucks supply 3.3 V logic and raw 6 V motor power.
+
+For both bucks:
+
+$$
+V_{\mathrm{out}}=V_{\mathrm{ref}}\left(1+\frac{R_{\mathrm{top}}}{R_{\mathrm{bottom}}}\right)
+$$
+
+**Equation (3):** output setpoint [R3](#r3), [R4](#r4). U10 uses R49/R50 at 196 kΩ / 62 kΩ and a 0.8 V reference, giving 3.329 V. U11 uses R51/R52 at 90 kΩ / 10 kΩ and a 0.6 V reference, giving 6.00 V. U11's 10 kOhm MODE resistor selects 500 kHz and the lower current-limit setting. Its enable network should keep the motor buck off on a 5 V input. The schematic specifies Coilcraft XAL5050-682MEC (6.8 uH) for L1 and XAL7070-472MEC (4.7 uH) for L2. The BOM also lists XGL5050-682MEC as the sample substitute for L1 [R18](#r18). Bypass, soft-start, and feedforward parts follow the regulator guidance.
+
+The progress report power budget below uses a 5 A motor load and 90% conversion efficiency. The October 14 sizing estimate used 6 A and included a 3 W allowance for other electronics.
+
+$$
+P_{\mathrm{source}}=15\times3=45\ \mathrm{W},\quad P_{\mathrm{motor}}=6\times5=30\ \mathrm{W},\quad P_{\mathrm{in}}=30/0.90=33.3\ \mathrm{W}
+$$
+
+**Equation (4):** power budget. Estimated converter loss is 3.3 W, leaving about 11.7 W for logic and other losses. Need to measure current, heating, and startup transients. The 90% efficiency is an estimate. Connectors, relay, fuse, and traces also need to handle the load.
+
+![Relay and E-stop schematic](figures/relay-estop.png)
+
+**Figure 3:** relay/E-stop circuit carried over from V3.3, from progress report printed page 6, original Figure 7. One relay pole switches servo power and the other holds the coil on after START is released. Pressing the NC E-stop opens the coil circuit without waiting for firmware.
+
+The RT424006 relay has a 90 Ohm, 6 V coil [R10](#r10):
+
+$$
+I_{\mathrm{coil}}=6/90\approx67\ \mathrm{mA},\qquad P_{\mathrm{coil}}=6^2/90\approx0.40\ \mathrm{W}
+$$
+
+**Equation (5):** relay coil load. Q1 (KST2222AMTF) carries the coil current. D1 (SS14FL) handles flyback [R19](#r19). Need to check the time-current curve for F1, the 7 A Littelfuse 0451007.MRL [R20](#r20), against servo startup and the rest of the power path. Firmware also needs to handle START held during E-stop release: require release and a new press before re-arming.
+
+For the thermal camera, each float frame needs:
+
+$$
+32\times24\times4=3072\ \mathrm{bytes/frame};\qquad2\ \mathrm{frames}=6144\ \mathrm{bytes}
+$$
+
+**Equation (6):** frame-buffer memory [R5](#r5), [R7](#r7). Two frames plus about 2 KiB raw data and 2 KiB calibration storage total roughly 10 KiB, around 2% of 512 KiB SRAM. This does not include the rest of the program's memory use. The N16 module has 16 MB flash and no PSRAM.
+
+For I2C pull-ups [R8](#r8):
+
+$$
+t_r\approx0.8473R_PC_B,\qquad C_{B,\max}=\frac{t_{r,\max}}{0.8473R_P}
+$$
+
+**Equation (7):** bus rise time. With 4.7 kOhm pull-ups, the capacitance limit is about 251 pF for a 1 us rise time, or 75 pF for 300 ns. Need to include cable and breakout capacitance and any parallel pull-ups. Reading 832 words x 2 bytes x 9 clocks x 16 subpages/s takes about 239,616 clocks/s before overhead, about 60% of a 400 kHz bus. Need to measure actual complete-frame rate with the final cable.
+
+For the servo feedback divider:
+
+$$
+V_{\mathrm{ADC}}\approx0.4V_{\mathrm{feedback}}
+$$
+
+**Equation (8):** feedback scaling. A 6 V input becomes about 2.4 V. The feedback circuit carried over from V3.3 uses a TLV9002 at U12 to buffer the divided signals [R11](#r11). The ADC inputs have 47 Ohm/100 nF filtering. Need to measure voltages and calibrate each joint at known angles.
+
+![V4 board layout](figures/pcb-layout.png)
+
+**Figure 4:** 100 x 100 mm, two-layer V4 layout, from progress report printed page 7, original Figure 8. Kept connectors near the edges and bulk capacitance near the converters. Need to check ground returns, antenna clearance, and motor-current paths during testing.
+
+Planned test order: inspect the unpowered board and check for shorts, test 5 V logic startup, program the ESP32 and check camera communication, verify 15 V PD negotiation, and test the 6 V rail with a dummy load before connecting both servos. Then check relay, PWM, feedback, and E-stop operation. Probe switched power at J8/J9 during E-stop and check that releasing the button or resetting the MCU leaves the servo outputs off until a new START press.
+
+If the PCB does not work, we can use a development board and lab 6 V supply as a backup. Need to keep a hardware motor cutoff and repeat the E-stop tests. The arm could pinch someone or knock the hot iron, so motor power must be cut without waiting for software. References: [R12](#r12).
+
 ## References
+
+<a id="r3"></a>
+**[R3]** Diodes Incorporated, *AP63200/AP63201/AP63203/AP63205*, DS41326. [Datasheet](https://www.diodes.com/datasheet/download/AP63200-AP63201-AP63203-AP63205.pdf).
+
+<a id="r4"></a>
+**[R4]** Texas Instruments, *TPS5683x 4.5 V to 28 V Input, 8 A Synchronous Buck Converter*; B. Hauke, *Basic Calculation of a Buck Converter's Power Stage*, SLVA477; B. Butterfield, *Optimizing Transient Response of Internally Compensated DC-DC Converters With Feedforward Capacitor*, SLVA289. [Regulator datasheet](https://www.ti.com/lit/ds/symlink/tps56837.pdf), [power-stage analysis](https://www.ti.com/lit/an/slva477b/slva477b.pdf), [feedforward analysis](https://www.ti.com/lit/an/slva289b/slva289b.pdf).
+
+<a id="r5"></a>
+**[R5]** Espressif Systems, *ESP32-S3-WROOM-1 & ESP32-S3-WROOM-1U Datasheet*. [Module datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf).
+
+<a id="r6"></a>
+**[R6]** Espressif Systems, *ESP32-S3 Hardware Design Guidelines*, schematic checklist and USB layout guidance; Arduino-ESP32 USB CDC tutorial and esptool boot-mode documentation. [Schematic checklist](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html), [USB layout](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/pcb-layout-design.html#usb), [CDC upload](https://docs.espressif.com/projects/arduino-esp32/en/latest/tutorials/cdc_dfu_flash.html), [boot mode](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html).
 
 <a id="r7"></a>
 **[R7]** Melexis, *MLX90640 32 x 24 IR Array*, datasheet; Adafruit Industries, *MLX90640 IR Thermal Camera Breakout - 55 Degree*, product 4407. [Sensor datasheet](https://www.melexis.com/en/documents/documentation/datasheets/datasheet-mlx90640), [breakout](https://www.adafruit.com/product/4407).
+
+<a id="r8"></a>
+**[R8]** R. Arora, Texas Instruments, *I2C Bus Pullup Resistor Calculation*, SLVA689; NXP, *I2C-bus Specification and User Manual*, UM10204. [Pull-up calculation](https://www.ti.com/lit/pdf/slva689), [bus specification](https://www.nxp.com/docs/en/user-guide/UM10204.pdf).
 
 <a id="r9"></a>
 **[R9]** FEETECH, *FS5115M-FB Specification*; Pololu, *FEETECH High-Torque Servo FS5115M-FB with Position Feedback*. [Specification](https://www.gotronic.fr/pj2-fs5115m-fb-specs-3236.pdf), [product reference](https://www.pololu.com/product/3443). Other servo considered: Hiwonder, [HPS-4518SG specification](https://www.hiwonder.com/products/hps-4518sg), as used in the October 2 design document.
@@ -156,6 +299,9 @@ The DigiKey order lists 39 lines and 103 parts, with a $58.16 subtotal. This doe
 
 <a id="r11"></a>
 **[R11]** Texas Instruments, *TLV900x Operational Amplifiers* and *SN74LVC1G125 Single Bus Buffer Gate*. [Designed op-amp](https://www.ti.com/lit/ds/symlink/tlv9002.pdf), [PWM buffer](https://www.ti.com/lit/ds/symlink/sn74lvc1g125.pdf).
+
+<a id="r12"></a>
+**[R12]** ACM, *Code of Ethics and Professional Conduct*, section 1.2; IEEE code of ethics as cited in the design document; UIUC Division of Research Safety, *Soldering Safety*. [ACM code](https://www.acm.org/binaries/content/assets/about/acm-code-of-ethics-booklet.pdf), [IEEE reference](https://spectrum.ieee.org/board-of-directors-approves-revisions-to-the-ieee-code-of-ethics), [UIUC soldering guidance](https://drs.illinois.edu/Page/SafetyLibrary/SolderingSafety).
 
 <a id="r13"></a>
 **[R13]** Wikipedia contributors, *SCARA*, Wikipedia, revision dated September 4, 2025. [Article revision](https://en.wikipedia.org/w/index.php?title=SCARA&oldid=1309512488).
@@ -169,5 +315,14 @@ The DigiKey order lists 39 lines and 103 parts, with a $58.16 subtotal. This doe
 <a id="r16"></a>
 **[R16]** u/Yoni_bravo, *Building a sub-$200, highly functional 3D-printed SCARA robotic arm*, Reddit, r/robotics, November 25, 2025. [Discussion post](https://www.reddit.com/r/robotics/comments/1p6gqan/building_a_sub200_highly_functional_3dprinted/).
 
+<a id="r17"></a>
+**[R17]** Diodes Incorporated, *BAT54WS Surface Mount Schottky Barrier Diode* (original D4, BAT54WS-7-F). Micro Commercial Components, *BAT54WS Schottky Barrier Diode* (ordered substitute, BAT54WS-TP). [Diodes Incorporated datasheet](https://www.diodes.com/datasheet/download/BAT54WS.pdf), [MCC datasheet](https://www.mccsemi.com/pdf/Products/BAT54WS%28SOD-323%29.pdf).
+
+<a id="r18"></a>
+**[R18]** Coilcraft, shielded power inductor specifications for L1 and L2. [XAL5050-682](https://www.coilcraft.com/en-us/products/power/shielded-inductors/molded-inductor/xal/xal50xx/xal5050-682/), [XGL5050 series datasheet](https://www.coilcraft.com/getmedia/348b2df6-54b3-4579-8737-e8367b6fa367/xgl5050.pdf), [XAL7070-472](https://www.coilcraft.com/en-us/products/power/high-voltage-inductors/xal/xal7070/xal7070-472/).
+
 <a id="r19"></a>
 **[R19]** onsemi, *KST2222A NPN Epitaxial Silicon Transistor* (Q1) and *SS13FL/SS14FL Surface Mount Schottky Barrier Rectifier* (D1 and D3). [Transistor datasheet](https://www.onsemi.com/download/data-sheet/pdf/kst2222a-d.pdf), [Rectifier datasheet](https://www.onsemi.com/download/data-sheet/pdf/ss14fl-d.pdf).
+
+<a id="r20"></a>
+**[R20]** Littelfuse, *451/453 Series NANO² Surface Mount Fuses*, including time-current curves for the 7 A rating (F1, 0451007.MRL). [Datasheet](https://www.littelfuse.com/assetdocs/fuse-451-and-453-datasheet?assetguid=533cd5cc-956c-4243-867f-6ab5a62f6ba1).
