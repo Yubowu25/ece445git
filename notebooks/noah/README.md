@@ -20,3 +20,14 @@
 
 - Fixes for base and joint connector, designed and printed
 - Assembled all existing parts of the arm
+
+# 2026-11-04
+
+- New design drafts for handling the sagging issue as well as improving the connection between servo and joint
+- The new design has added rivets matching the servo's rivets, and have been live tested to be the strongest fit yet
+
+# 2026-11-12
+
+- New design, "fork" style connections for servo joints in order to reduce sag, design finished and printed
+- Designed and printed the "head" piece that holds the thermal camera and fume hood
+- Ordered the extendable fume hood hose
