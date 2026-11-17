@@ -271,7 +271,156 @@ Planned test order: inspect the unpowered board and check for shorts, test 5 V l
 
 If the PCB does not work, we can use a development board and lab 6 V supply as a backup. Need to keep a hardware motor cutoff and repeat the E-stop tests. The arm could pinch someone or knock the hot iron, so motor power must be cut without waiting for software. References: [R12](#r12).
 
+## 11/11
+
+**Objective:** assemble the PCB (w/ Franklin).
+
+Planned to assemble one board first and hand-solder the USB-C connector. An early placement aid used an older board layout, so we requested a guide based on the actual V4 PCB and schematic.
+
+Applied solder paste with the stencil, placed the surface-mount components, and put the board in the reflow oven. Checked component values, diode direction, and IC pin 1 against the BOM/assembly guide. The small packages around the USB-C port are difficult to inspect.
+
+![Board after 11/11](Nov11board.png)
+
+**Figure 5:** board after the initial SMD assembly. Still need to hand solder the USB-C connector, relay, and headers, then check for shorts before powering it.
+
+## 11/13
+
+**Objective:** finish assembling the board and conduct bring-up tests.
+
+Assembled the remaining parts: USB-C port, headers, relay, E-stop connector, and E-stop button wiring.
+
+Checked ground, input power, and 3.3 V connections with power removed. PD_BUS and 3V3 resistance readings changed but stayed above about 50 kOhm. No obvious short. Used the Keysight E3631A supply and Keysight 34461A meter for bring-up; also used the DSO7104B for scope checks. Did not record meter ranges or scope captures.
+
+For the first power test, disconnected USB and servos. Connected supply positive to TP1/VBUS and negative to TP11/TP12 GND. Set 5 V with a 100 mA limit. Current was about 0.01 A, but 3.3 V was not coming up.
+
+**Table 1:** initial power measurements, all relative to board ground.
+
+| Test | TP1 / VBUS | TP2 / PD_BUS | TP3 / 3V3 |
+| --- | --- | --- | --- |
+| Bench supply into TP1, 5 V / 100 mA limit | 5 V | About 7.7 mV | About 0.25 V |
+| Apple USB-C wall charger, bench supply disconnected | About 15.1 V | About 0.25-0.36 V | About 0.7 V |
+
+The charger is rated 15 V / 3 A. It negotiated 15 V at VBUS, but power is not getting through to PD_BUS. This points toward U7 or its connections/load rather than just the 3.3 V regulator.
+
+U7 is TPS25730DREFR, the PD sink controller with an integrated power switch. Checked its local supplies and resistor straps:
+
+**Table 2:** U7 measurements during the power fault.
+
+| Probe point | Voltage |
+| --- | --- |
+| Internal 3.3 V supply | About 3.43-3.47 V |
+| C24 / internal 1.5 V | 1.58 V |
+| R43 / ADCIN3 | 0.65 V |
+| R45 / ADCIN4 | 0.163 V |
+| Both ends of R46 / FAULT_IN pull-up | About 3.47 V |
+
+R45 was initially read as 1.63 V; corrected to 0.163 V. The local supplies are present, but that does not tell us whether the hidden power/ground joints are soldered correctly.
+
+Reviewed U7 against the TI datasheet [R1](#r1) and the board files. The straps select 5-15 V and 3 A. It should not need MCU firmware to enable the normal power path, and this variant has its power switch built in. Checked all 40 U7 pad/net assignments against the schematic and Gerber; no mismatch found. DRC shows zero unconnected items and 113 footprint-library warnings, with no reported copper short. Did not find a design fault explaining the missing PD_BUS. Still need to check the solder joints.
+
+Possible causes are open/poor U7 power joints, local capacitor or ground connections, incorrect/open straps, damaged U7, or a downstream fault that only appears under power. Need to check capacitor connections and the polarity of C25, a Panasonic 35SVPK47M polymer capacitor [R21](#r21). High unpowered resistance does not rule out a startup or voltage-dependent fault.
+
+Could not get a probe onto SINK_EN at pin 19. It is too small and has no test point or pull-up. PD I2C pull-ups go to the main 3.3 V rail, which is off. Tried the scope but did not get a useful startup trace. Still not sure what is causing the fault. Next step is to isolate the downstream rails and inspect/rework U7.
+
+## 11/14
+
+**Objective:** debug the power delivery issue on the board (w/ Franklin).
+
+Reviewed U7, its resistors/caps, and continuity. No obvious visual fault. Tested the downstream circuit by applying bench power directly to TP2/PD_BUS, with USB completely disconnected. This bypasses U7, so it only tests what is after it.
+
+```mermaid
+flowchart LR
+    subgraph Original["11/13: Bench supply into TP1"]
+        A["Bench supply +"] --> B["TP1 / VBUS"] --> C["U7"] --> D["TP2 / PD_BUS"]
+        G1["Bench supply −"] --> H1["TP11/TP12 GND"]
+    end
+    subgraph Revised["11/14: Bench supply into TP2"]
+        E["Bench supply +"] --> F["TP2 / PD_BUS"] --> I["Downstream converters"]
+        G2["Bench supply −"] --> H2["Board ground"]
+    end
+```
+
+**Figure 6:** changed the power test from TP1 to TP2 to isolate U7 from the downstream converters. Only one power source connected at a time.
+
+**Table 3:** downstream power tests.
+
+| Test | Result |
+| --- | --- |
+| About 5 V directly into TP2 | TP3 about 3.3 V, PWR LED on, current about 0.02 A |
+| 15 V directly into TP2 | 3.3 V stays correct; raw 6 V is 0 V before enable |
+| Motor-enable divider | R55 input side about 15 V; R56 node about 0.3 V |
+
+The 3.3 V converter works when powered from TP2. The motor converter is not enabled yet, so raw 6 V being off is expected for this test. Did not record the current limit for every TP2 test.
+
+Tried reflowing U7 first, with no improvement. Then removed and resoldered the same chip. After reinstalling it, the 3.3 V supply worked and the PWR LED lit. Charger-powered testing also worked. The BOM lists a spare U7, but we do not have it here.
+
+Discussed Chip Quik TS391LT250 paste, the Metcal hot-air station, and bottom preheat. The hot-air dial is 1-10; did not record an actual temperature or dwell time. Reusing the full stencil is difficult with the other components already on the board.
+
+May have fixed a hidden solder joint. We reused the same chip, so it does not seem to be permanently damaged. Not sure which connection was bad. Need better access to SINK_EN and the other diagnostic signals if we were to redesign board.
+
+Tried connecting the board to the Mac with USB-C to USB-C. 3.3 V stays on, but Arduino IDE does not show a new port. Next step is checking BOOT/RESET and the USB data connections.
+
+## 11/16
+
+**Objective:** debug the ESP32 connection issue and test the rest of the board (w/ Franklin).
+
+### USB programming
+
+Checked the module marking: ESP32-S3-WROOM-1, N16. Arduino settings are ESP32S3 Dev Module, 16 MB flash, PSRAM disabled, 115200 upload speed, Hardware CDC and JTAG, USB CDC on boot enabled. Tried allowing the accessory in macOS and entering download mode by holding BOOT, pressing/releasing RESET, then releasing BOOT. Still no new port with the direct C-to-C cable.
+
+Checked 3.3 V, EN, and GPIO0 at the module. Readings and button transitions were as expected. Each full USB data path measured about 22 Ohm. D+ to ground, D- to ground, and D+ to D- were around 1 MOhm but fluctuating. No obvious hard short.
+
+Checked the USB design against the module datasheet and Espressif guidance [R5](#r5), [R6](#r6). The S3 has native USB on GPIO19/20, so it does not need a separate USB-to-UART chip. R9/R10 are 22 Ohm series resistors. The BOM specifies a GCT USB4085-GF-A receptacle for J5 [R22](#r22). D+ goes from J5 A6/B6 through R10 to module pad 14/GPIO20; D- goes from A7/B7 through R9 to pad 13/GPIO19. U5 (TPD2EUSB30A) connects the data lines to ESD clamps [R2](#r2) rather than sitting in series. A bridge or damaged clamp could load a line. Discussed removing it for testing; no replacement jumpers would be needed.
+
+The data traces are not routed as a close differential pair. The long sections have about 1.825 mm center spacing over 39 mm; D+/D- lengths are about 67.41/61.14 mm, or 6.27 mm mismatch. Resistors are about 15 mm from the module. Need to route these closer together on another revision. We have not measured impedance or signal quality, so this may or may not explain the connection issue. Also need to clean up the old WROOM-1U value still in the schematic.
+
+With help from the TA, connected through a USB-A dongle/cable path. The board appeared and programming worked. So the ESP32 and native USB can work, but the direct C-to-C issue is still unexplained. Could be the cable, host, CC connection, or USB routing/soldering. U7 handles power and CC, not D+/D-. It has sink detection built in, so adding a 5.1 kOhm resistor without finding the fault may not help.
+
+Considered programming through UART at J10 if native USB still failed, but the USB-A connection worked so we did not need it.
+
+### Power, relay, PWM, and servo tests
+
+Disconnected the computer and powered from the wall charger alone. Left servos disconnected for the first output checks. Used TP11/TP12 as measurement ground.
+
+**Table 4:** board output tests.
+
+| Check | Result |
+| --- | --- |
+| GPIO18 enables U11 | About 6 V at TP4, before the relay |
+| GPIO12 relay permission, then START | Relay latches and stays on after releasing START |
+| E-stop, measuring servo output voltage | Drops from 6 V to 0 V in less than 0.5 s |
+| GPIO8 enables the SN74LVC1G125 buffers [R11](#r11); GPIO4/GPIO5 PWM at J8/J9 | About 0-3.3 V, 50 Hz, 20 ms period, 1.5 ms HIGH |
+| One unloaded servo, fixed 1500 us command | Servo moves to commanded position |
+| Camera and second servo, adapted progress-demo program | Acquires/tracks iron visually and moves both servos with its position |
+
+E-stop cuts power, but we still need a scope measurement to verify the 100 ms requirement. Did not save a cutoff waveform or timing resolution. PWM scope readings matched the intended values on both outputs, but did not save the scope settings/captures. Camera communication and both servo outputs work together. We have not measured tracking error with the arm loaded.
+
+Changed the diagnostic program to allow 6 V enable and relay permission, then added PWM. Removed repeated BOOT gating for the already-tested supply and relay stages. It now prepares 6 V and relay permission automatically after PG/E-stop/START checks, but the physical START still latches the relay. Holding BOOT for two seconds toggles midpoint PWM. Serial is 115200 baud. The diagnostic has a 60 s timeout that intentionally shuts outputs off. An E-stop/PG trip also clears permission and requires a new preparation cycle; signal recovery alone does not restart it.
+
+Used the fixed-midpoint program for PWM checks, then a version of the progress-demo program for the camera and both servos. Did not record the exact demo version. Diagnostic source and settings are linked below.
+
+Discussed testing feedback from the servo's green wire against the ADC input. Expected ratio is about 0.4 from Equation (8), so 1.64 V raw would give about 0.656 V at the ADC. This is the expected value; need to measure both points together. Still need a voltage/angle calibration table for each joint.
+
+Checked the installed U12 substitution, LMV922MX [R23](#r23) in place of TLV9002IDR [R11](#r11). It is a pin-compatible dual SOIC-8 op-amp on 3.3 V for this use, but need to verify the actual feedback range and accuracy. The U10 purchasing selection is AP63201WU-7 rather than the schematic's AP63200WU-7; the family shares the adjustable pinout, but AP63201 uses forced PWM. Need to record the installed marking. See [R3](#r3) and the BOM.
+
+Also checked why both D3 and D7 are on the input. D3 (SS14FL) clamps negative voltage [R19](#r19). D7 (SMAJ16A) clamps positive surges [R24](#r24). Littelfuse lists a maximum clamping voltage of 26.0 V at 15.4 A for D7, close to U7's 28 V absolute maximum [R1](#r1). We have not tested transient margin.
+
+**Next tests:**
+
+- Capture raw/switched 6 V, 3.3 V, PG, and coil/E-stop sense around START, first with one servo and then two. Save the serial fault reason too.
+- Measure feedback at the header and ADC input while moving each servo through known positions.
+- Measure E-stop to rail-off time on both outputs, including held START, release/reset without restart, and mechanical coast/drop.
+- Check I2C rise time and camera reads with the final cable while both servos run.
+
+The board runs the camera and both servos now. Need to finish the feedback checks, measure E-stop timing, and find the cause of the START dropout.
+
 ## References
+
+<a id="r1"></a>
+**[R1]** Texas Instruments, *TPS25730 USB Type-C and USB PD Controller*, datasheet SLVSGP9; and *TPS25730 Technical Reference Manual*. [Datasheet](https://www.ti.com/lit/ds/symlink/tps25730.pdf), [interface manual](https://www.ti.com/lit/ug/slvucj7/slvucj7.pdf).
+
+<a id="r2"></a>
+**[R2]** Texas Instruments, *TPD2EUSB30A ESD Protection*. [Datasheet](https://www.ti.com/lit/ds/symlink/tpd2eusb30a.pdf).
 
 <a id="r3"></a>
 **[R3]** Diodes Incorporated, *AP63200/AP63201/AP63203/AP63205*, DS41326. [Datasheet](https://www.diodes.com/datasheet/download/AP63200-AP63201-AP63203-AP63205.pdf).
@@ -326,3 +475,15 @@ If the PCB does not work, we can use a development board and lab 6 V supply as a
 
 <a id="r20"></a>
 **[R20]** Littelfuse, *451/453 Series NANO² Surface Mount Fuses*, including time-current curves for the 7 A rating (F1, 0451007.MRL). [Datasheet](https://www.littelfuse.com/assetdocs/fuse-451-and-453-datasheet?assetguid=533cd5cc-956c-4243-867f-6ab5a62f6ba1).
+
+<a id="r21"></a>
+**[R21]** Panasonic Industry, *SVPK Series Conductive Polymer Aluminum Solid Capacitors*, model 35SVPK47M (C25). [Series datasheet and polarity marking](https://industrial.panasonic.com/cdbs/www-data/pdf/AAB8000/AAB8000C226.pdf).
+
+<a id="r22"></a>
+**[R22]** Global Connector Technology, *USB4085 USB 2.0 Type-C Receptacle*, USB4085-GF-A (J5). [Manufacturer specifications and drawing](https://gct.co/connector/usb4085).
+
+<a id="r23"></a>
+**[R23]** National Semiconductor, *LMV921/LMV922/LMV924 Rail-to-Rail Operational Amplifiers*, including the LMV922MX SOIC-8 ordering option (installed U12 substitute). [Manufacturer datasheet, hosted by Farnell](https://www.farnell.com/datasheets/82244.pdf).
+
+<a id="r24"></a>
+**[R24]** Littelfuse, *SMAJ Series Surface-Mount TVS Diodes*, SMAJ16A (D7). [Datasheet](https://www.littelfuse.com/assetdocs/tvs-diodes-smaj-datasheet?assetguid=13c2a823-03b8-4d1f-9ddc-9b44670aed9d).
