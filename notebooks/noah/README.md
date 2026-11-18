@@ -30,4 +30,19 @@
 
 - New design, "fork" style connections for servo joints in order to reduce sag, design finished and printed
 - Designed and printed the "head" piece that holds the thermal camera and fume hood
-- Ordered the extendable fume hood hose
+
+# 2026-11-16
+
+- Arm assembled with metal servo horns supporting the joints (lowest sag seen so far)
+- PCB tested with fully assmbled and extended arm, all components work as expected
+
+# 2026-11-17
+
+- Designed and printed wire through holes for all joints
+- Cut and crimped wires for the full final arm setup
+- Assembled clean wire-routed arm and tested again with PCB for full functionality
+
+# 2026-11-18
+
+- Designed the new base, PCB, and E-stop mount
+- Tuned the PCB to the physical setup of the arm and visual location of the soldering iron resulting in accurate tracking of the hot tip
