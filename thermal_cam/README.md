@@ -1,3 +1,13 @@
+# Mainboard v4 update
+
+For standalone wall-powered board testing, use
+[pcb_board_test](../pcb_board_test/README.md). Physical START and E-stop are
+required; this is separate from the unfinished assembled-arm controller.
+
+For the ESP32-S3 PCB, start with [PCB_S3.md](PCB_S3.md). Builds now default to
+S3/UART; use `BOARD=c6` (PowerShell `-Board c6`) for the older prototype below.
+The host motor demo no longer has a five-minute limit.
+
 # Thermal tip tracking: ESP32-C6 bench prototype
 
 For a short operating procedure, start with [QUICKSTART.md](QUICKSTART.md).

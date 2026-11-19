@@ -1,0 +1,36 @@
+{
+  "description": "Exact binaries retained from the successful standalone PCB demo upload on 2026-11-16.",
+  "fqbn": "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled",
+  "esp32_core": "3.3.12",
+  "files": [
+    {
+      "file": "bootloader.bin",
+      "offset": "0x0",
+      "sha256": "84bb365666003b051f564d04380d0cf5d9d85c420ddafe9fc863071b49e49bfc"
+    },
+    {
+      "file": "partitions.bin",
+      "offset": "0x8000",
+      "sha256": "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9"
+    },
+    {
+      "file": "boot_app0.bin",
+      "offset": "0xe000",
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "application.bin",
+      "offset": "0x10000",
+      "sha256": "e9850dbdfbd4bfc185d10e07f015c5fbb6bdbd2a23ed33ed6d8c938b9be39e5e"
+    }
+  ],
+  "source_sha256": {
+    "pcb_board_test/pcb_board_test.ino": "4c9fe67effc3736f2a4a187ad78492ceb90684929a36ab49195ce8ea2ba1d73b",
+    "pcb_board_test/board_test_control.h": "e32ec29fb5778d0fd3c31f2fae6c639f44601624fffb3a82a9a6649b0a08a868",
+    "thermal_cam/board_config.h": "a04df8d2e917bd970864e38494142f7ff32a0fbda9a15dec6dcf8cf92f6e08e8",
+    "thermal_cam/joint_feedback.h": "2413680f3c8ad114332b10f25bb9f7718fe353ef7020fe55946ecd54905e6f0f",
+    "thermal_cam/tracking_core.h": "70202dfa7b1f0924886d5aec5fb1da0a019498e4a3e49b9a504f980b494da87b",
+    "thermal_cam/tracking_firmware.h": "a42a70a1398591827d3d0ba9166a52aac3782c95daeb6b745331d7541d12fb72",
+    "thermal_cam/tracking_motion.h": "c7b287e05bfda8db19c53308aba6aed3fa46b16648ce97831f680aeda36c28b7"
+  }
+}

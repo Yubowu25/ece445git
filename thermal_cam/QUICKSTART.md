@@ -1,5 +1,7 @@
 # Start here: thermal tracking
 
+This is the legacy C6 guide. For the S3 PCB use [PCB_S3.md](PCB_S3.md).
+
 Follow the numbered steps in order. **Steps 1–2 work without hardware.**
 Steps 3–7 are for the real camera and servos.
 
@@ -71,7 +73,7 @@ arduino-cli board list
 Find your board's COM port. Replace **COM5** below with that port.
 
 ```powershell
-.\thermal_cam\build.ps1 -Upload -Port COM5
+.\thermal_cam\build.ps1 -Board c6 -Upload -Port COM5
 python -m pip install pyserial
 python thermal_cam/view.py --port COM5 --console --record .build/bench-session.txt
 ```

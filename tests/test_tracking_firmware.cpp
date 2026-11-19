@@ -54,6 +54,10 @@ void fixture(bool closedStop = true) {
   std::snprintf(note, sizeof note, "boot");
   setup();
   stub::digital[PIN_STOP] = closedStop ? LOW : HIGH;
+#if TRACKING_PCB_S3
+  stub::digital[PIN_ARMED_SENSE] = LOW;
+  stub::digital[PIN_MOTOR_PG] = HIGH;
+#endif
 }
 
 void send(const char* text) {

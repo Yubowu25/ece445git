@@ -1,5 +1,8 @@
 # Two-servo thermal movement demo
 
+**For mainboard v4 / ESP32-S3, use [PCB_S3.md](PCB_S3.md).** Build scripts now
+default to S3 with UART0. The wiring below describes the legacy C6 prototype.
+
 This demo maps a hot region's image position directly to two **detached,
 unloaded** servos. It does not implement calibrated two-link arm positioning.
 GPIO19 follows horizontal position in the mirrored viewer; GPIO18 follows
@@ -20,14 +23,14 @@ firmware (not the separate thermal_servo_demo sketch). With servo power off:
 
 ```sh
 cd thermal_cam
-make flash PORT=/dev/cu.usbmodem101
+make flash BOARD=c6 PORT=/dev/cu.usbmodem101
 cd ..
 python3 -m pip install pyserial
-python3 thermal_cam/tip_servo_demo.py --port /dev/cu.usbmodem101
+python3 thermal_cam/tip_servo_demo.py --board c6 --port /dev/cu.usbmodem101
 ```
 
-On Windows, upload with `./thermal_cam/build.ps1 -Upload -Port COM5` and run
-`python thermal_cam/tip_servo_demo.py --port COM5`. Python 3.11+ is recommended.
+On Windows, upload with `./thermal_cam/build.ps1 -Board c6 -Upload -Port COM5` and run
+`python thermal_cam/tip_servo_demo.py --board c6 --port COM5`. Python 3.11+ is recommended.
 Close any other viewer or serial monitor first. Open http://127.0.0.1:8640/.
 
 Enable servo power with the detached servos clear. Hold one heated tip in view
@@ -40,8 +43,8 @@ can shift as the iron leaves the frame, so this does not establish tip accuracy.
 Missing, ambiguous, oversized, or stale targets disable both PWM outputs.
 The board's normal full-arm `arm` command is blocked while edge filtering is off.
 
-Type `stop`, `quit`, or `exit`, or press Ctrl+C to end. The demo ends after five
-minutes, sends `stop`, and restores `edgefilter on`. Firmware also disables demo
+Type `stop`, `quit`, or `exit`, or press Ctrl+C to end. There is no session time limit. On exit it sends `stop` and restores
+`edgefilter on`. Firmware also disables demo
 PWM after ten seconds without another demo command. Software PWM shutdown does
 not remove servo supply power. If the process is forcibly terminated, verify
 outputs are off and restore `edgefilter on` before normal tracking.

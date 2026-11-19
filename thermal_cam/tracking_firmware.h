@@ -14,9 +14,7 @@
 #include "joint_feedback.h"
 using namespace tracking;
 
-// Existing camera pins; NEW C6 bench assignments for servo signals and NC stop.
-static const int PIN_SDA=23, PIN_SCL=22, PIN_SHOULDER=18, PIN_ELBOW=19, PIN_STOP=20;
-static const int PIN_FB_SHOULDER=0, PIN_FB_ELBOW=1;
+#include "board_config.h"
 static const uint32_t I2C_HZ=1000000; // Existing short-cable C6 prototype setting.
 static const int PWM_BITS=14;
 static const float RAD_TO_DEGREES=180.0f/Pi;
@@ -53,8 +51,24 @@ static int simMode=0; // static target, missing, two objects, clipped, moving.
 static Point simTarget{290,0};
 
 static void message(const char* text) { snprintf(note,sizeof note,"%s",text); statusRequested=true; }
-static bool interlockHealthy() { return digitalRead(PIN_STOP)==LOW; }
+static bool interlockHealthy() {
+#if TRACKING_PCB_S3
+  return digitalRead(PIN_STOP)==LOW && digitalRead(PIN_ARMED_SENSE)==LOW && digitalRead(PIN_MOTOR_PG)==HIGH;
+#else
+  return digitalRead(PIN_STOP)==LOW;
+#endif
+}
+static void pcbPowerOff() {
+#if TRACKING_PCB_S3
+  digitalWrite(PIN_PWM_ENABLE,LOW);
+  digitalWrite(PIN_ARM_PERMIT,LOW);
+  digitalWrite(PIN_PD_BUCK_EN,LOW);
+#endif
+}
 static void disablePwm() {
+#if TRACKING_PCB_S3
+  digitalWrite(PIN_PWM_ENABLE,LOW);
+#endif
   if (pwmMask&1) ledcDetach(PIN_SHOULDER);
   if (pwmMask&2) ledcDetach(PIN_ELBOW);
   pwmMask=0;
@@ -187,6 +201,19 @@ static void handleCommand(char* line) {
   const char* verb=words[0];
   if (!strcmp(verb,"stop")&&count==1) { stopMotion(); message("DISARMED; PWM off; supply power requires hardware stop"); }
   else if (!strcmp(verb,"status")&&count==1) statusRequested=true;
+  else if (!strcmp(verb,"pcbpower")&&count==2) {
+#if TRACKING_PCB_S3
+    if (!strcmp(words[1],"off")) { stopMotion(); pcbPowerOff(); message("PCB motor power OFF"); }
+    else if (!strcmp(words[1],"on") && useRealCamera && !pwmAttached && motion.state==MotionState::Disarmed) {
+      // D4 clamps MOTOR_EN while GPIO18 is low; HIGH releases that clamp.
+      // GPIO12 permits relay coil current; physical START must close/latch K1.
+      digitalWrite(PIN_PD_BUCK_EN,HIGH); digitalWrite(PIN_ARM_PERMIT,HIGH);
+      message("PCB motor power requested: close E-stop and press START; waiting for relay/PG");
+    } else message("pcbpower requires on|off; stop and clear faults before on");
+#else
+    message("pcbpower is only supported on mainboard v4 / ESP32-S3");
+#endif
+  }
   else if (!strcmp(verb,"edgefilter")&&count==2&&(!strcmp(words[1],"on")||!strcmp(words[1],"off"))) {
     if (pwmAttached||motion.state==MotionState::Track||motion.state==MotionState::Hold) {
       message("stop before changing edge filter"); return;
@@ -229,7 +256,7 @@ static void handleCommand(char* line) {
     const bool shoulder=!strcmp(words[1],"shoulder"), elbow=!strcmp(words[1],"elbow");
     if (!useRealCamera||!interlockHealthy()||(!shoulder&&!elbow)||(fullDemo&&!elbow)||!number(words[2],pulse)||pulse<(fullDemo?500:1000)||pulse>(fullDemo?2500:2000)||
         motion.state==MotionState::Track||motion.state==MotionState::Hold||motion.state==MotionState::Fault) {
-      message("unload/remove links; real source, closed stop20, cleared state; bench shoulder|elbow 1000..2000us; benchdemo elbow 500..2500us"); return;
+      message("unload/remove links; real source, healthy stop/relay/power inputs, cleared state; bench shoulder|elbow 1000..2000us; benchdemo elbow 500..2500us"); return;
     }
     stopMotion(); // Acknowledged pose is invalid after commissioning motion.
     benchJoint=shoulder?1:2; benchPulse=pulse;
@@ -311,7 +338,7 @@ static void handleCommand(char* line) {
       dryRun=false; lastMotionAt=millis();
       if (!enablePwm()) { motion.fault(); disablePwm(); message("FAULT: PWM attach/write failed"); }
       else message("TRACK: physical servo PWM enabled");
-    } else message("arm needs park, calibrated feedback and fresh target (3 frames), closed NC stop20");
+    } else message("arm needs park, calibrated feedback and fresh target (3 frames), healthy stop/relay/power inputs");
   }
   else if (!strcmp(verb,"clear")&&count==1) {
     if (pwmAttached||(useRealCamera&&!interlockHealthy())) { message("reset hardware stop before clear"); return; }
@@ -387,28 +414,45 @@ static void pumpSerial(uint32_t now) {
   }
   // HWCDC's connection check re-primes USB TX after a transient disconnect.
   // availableForWrite() alone cannot recover once the ring buffer is full.
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) && ARDUINO_USB_CDC_ON_BOOT
   if (!Serial) return;
 #endif
   if (txPosition<txLength) {
     size_t count=txLength-txPosition; if (count>256) count=256;
+#if defined(ARDUINO_ARCH_ESP32) && !ARDUINO_USB_CDC_ON_BOOT
+    const int available=Serial.availableForWrite();
+    if (available<=0) return;
+    if (count>static_cast<size_t>(available)) count=available;
+#endif
     txPosition+=Serial.write(reinterpret_cast<const uint8_t*>(tx+txPosition),count);
   }
 }
+#ifdef TRACKING_NO_ENTRYPOINTS
+static void trackingSetup() {
+#else
 void setup() {
+#endif
+#if TRACKING_PCB_S3
+  digitalWrite(PIN_PWM_ENABLE,LOW); pinMode(PIN_PWM_ENABLE,OUTPUT);
+  digitalWrite(PIN_ARM_PERMIT,LOW); pinMode(PIN_ARM_PERMIT,OUTPUT);
+  digitalWrite(PIN_PD_BUCK_EN,LOW); pinMode(PIN_PD_BUCK_EN,OUTPUT);
+  pinMode(PIN_ARMED_SENSE,INPUT_PULLUP); pinMode(PIN_MOTOR_PG,INPUT);
+  pinMode(PIN_START,INPUT_PULLUP);
+#endif
   disablePwm(); pinMode(PIN_STOP,INPUT_PULLUP); // NC to GND; open/unplugged inhibits.
   pinMode(PIN_FB_SHOULDER,INPUT); pinMode(PIN_FB_ELBOW,INPUT);
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_FB_SHOULDER,ADC_11db);
   analogSetPinAttenuation(PIN_FB_ELBOW,ADC_11db);
-  Serial.begin(115200); // No waiting for USB: supervision runs even without a PC.
-#if defined(ARDUINO_ARCH_ESP32)
+  Serial.begin(SERIAL_BAUD); // No waiting for USB: supervision runs even without a PC.
+#if defined(ARDUINO_ARCH_ESP32) && ARDUINO_USB_CDC_ON_BOOT
   Serial.setTxTimeoutMs(1); // Bound retries while allowing HWCDC to re-prime a full TX queue.
 #endif
   cameraQueue=xQueueCreate(1,sizeof(CameraSample)); vTaskPrioritySet(nullptr,2);
   if (!cameraQueue||xTaskCreate(cameraTask,"thermal",12288,nullptr,1,nullptr)!=pdPASS) { motion.fault(); message("FAULT: camera task/queue allocation failed"); }
   frameWindowAt=millis(); lastMotionAt=millis();
 }
+#ifndef TRACKING_NO_ENTRYPOINTS
 void loop() {
   uint32_t now=millis();
   if (pwmAttached&&!interlockHealthy()) { motion.fault(); disablePwm(); benchMode=false; message("FAULT: NC stop opened; PWM off"); }
@@ -418,7 +462,7 @@ void loop() {
   now=millis(); // A camera task can publish a timestamp newer than loop entry.
   const MotionState previous=motion.state;
   if (!freshFeedback(feedback,now)) motion.clearObservation();
-  if (benchMode&&now-benchActivityAt>=10000) { stopMotion(); message("BENCH timeout: PWM off"); }
+  if (benchMode&&now-benchActivityAt>=10000) { stopMotion(); pcbPowerOff(); message("BENCH timeout: PWM and PCB motor power off"); }
   motion.supervise(now,lastAcquiredAt,haveFrame,dryRun||interlockHealthy());
   if (!dryRun&&!benchMode&&pwmAttached) {
     if (!freshFeedback(feedback,now)||!inWorkspace(forward(feedback.joints))||!lastRealReceivedAt||now-lastRealReceivedAt>=500) motion.fault();
@@ -439,5 +483,11 @@ void loop() {
   if ((motion.state==MotionState::Fault||(motion.state==MotionState::Disarmed&&!benchMode))&&pwmAttached) { disablePwm(); benchMode=false; }
   if (motion.state!=previous) { statusRequested=true; if (motion.state==MotionState::Fault) message("FAULT: stop, stale sensor, invalid feedback, pose mismatch or PWM; clear and park required"); }
   if (now-frameWindowAt>=5000) { frameRate=1000.0f*acceptedFrames/(now-frameWindowAt); acceptedFrames=0; frameWindowAt=now; }
+#if TRACKING_PCB_S3
+  if (motion.state==MotionState::Fault) pcbPowerOff();
+  digitalWrite(PIN_PWM_ENABLE,pwmAttached&&interlockHealthy()?HIGH:LOW);
+#endif
   pumpSerial(now); delay(1);
 }
+
+#endif // TRACKING_NO_ENTRYPOINTS
