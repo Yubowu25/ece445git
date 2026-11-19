@@ -3,7 +3,7 @@
 
 class FakeWire {
  public:
-  bool begin(int, int) { return true; }
+  bool begin(int, int, std::uint32_t = 0) { return true; }
   void setTimeOut(unsigned int) {}
   void setClock(std::uint32_t) {}
   void beginTransmission(std::uint8_t) {}

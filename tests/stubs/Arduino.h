@@ -2,7 +2,9 @@
 
 // HOST TEST DOUBLE ONLY. The ESP32 build uses the real Arduino core instead.
 #include <cstddef>
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <deque>
@@ -35,6 +37,18 @@ class FakeSerial {
     return value;
   }
   int availableForWrite() const { return writeCapacity; }
+  void println(const char* text) {
+    output.append(text);
+    output.push_back('\n');
+  }
+  void printf(const char* format, ...) {
+    char buffer[512];
+    std::va_list args;
+    va_start(args, format);
+    const int written = std::vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    if (written > 0) output.append(buffer);
+  }
   std::size_t write(const std::uint8_t* bytes, std::size_t count) {
     if (bytes == nullptr || writeCapacity <= 0) return 0;
     const std::size_t capacity = static_cast<std::size_t>(writeCapacity);

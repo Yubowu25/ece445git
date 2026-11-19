@@ -1,0 +1,9 @@
+# Board V4 direct thermal centering
+
+Open `thermal_servo_tracker_direct.ino` and upload using the [Board V4 Arduino IDE settings](../thermal_servo_tracker/README.md). Keep the sketch in this checkout. Unplug laptop USB after upload and use the 45 W charger that negotiates 15 V.
+
+1. Verify that **1500 µs on each servo** gives a safe, bent park pose and that **1440–1560 µs on both joints** stays clear. Park the arm there before powering the motors. Set the two park constants in the `.ino` if your verified values differ. The first accepted START applies those pulses.
+2. Release E-stop and bring one heated tip into the camera view. Wait for the **twice-per-second STATUS blink**, then press physical **START** once. STATUS stays solid while running. Servo 2 is the upright base on J9. Servo 1 is the inverted elbow on J8.
+3. Move the tip a small distance in each direction to check tracking. It seeks the center of the raw thermal image `(15.5, 11.5)`, holds inside a 0.65-pixel deadband, and adjusts again when the spot moves. Keep the arm clear of full extension so the two pivots can correct in both directions. E-stop, lost target, or a power fault disables servo power. Return to park and press START again once ready.
+
+The first correction follows the PCB demo's PWM directions. The tracker checks each small move against the next settled thermal image, keeps improvements, and reverses steps that fail to reduce the error. The two 340 mm links set the relative step size for base and elbow corrections. When safe travel or the camera geometry prevents further improvement, the tracker holds. If the camera center and hood center are offset on the assembly, the controller aligns the hot region with the camera center. The fourth-wire feedback is available as raw ADC telemetry on J10 for diagnostics.

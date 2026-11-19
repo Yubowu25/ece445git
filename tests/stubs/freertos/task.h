@@ -9,3 +9,4 @@ inline BaseType_t xTaskCreate(TaskFunction_t, const char*, std::uint32_t,
 }
 inline void vTaskPrioritySet(TaskHandle_t, UBaseType_t) {}
 inline void vTaskDelay(TickType_t ticks) { stub::now += ticks; }
+inline void vTaskDelete(TaskHandle_t) {}
