@@ -3,9 +3,11 @@
 // include it:
 //   arm_tracker/arm_tracker.ino                            normal build
 //   arm_tracker_coarse_elbow/arm_tracker_coarse_elbow.ino  damaged elbow servo
+//   arm_tracker_pretuned/arm_tracker_pretuned.ino          no calibration: arm geometry built in
 // A sketch may define ARM_TRACKER_ELBOW_STEP_US before including this file to
-// build the damaged-elbow variant. That variant keeps its own saved settings,
-// so flashing one sketch never disturbs the other's limits and calibration.
+// build the damaged-elbow variant, or ARM_TRACKER_PRETUNED (after the constants
+// listed in pretuned_sketch.h) to build the pre-tuned one. Each variant keeps
+// its own saved settings, so flashing one sketch never disturbs another's.
 //
 // This file is only hardware plumbing. Every decision (start gate, tracking,
 // calibration, motion smoothing, servo protection) is in tracker_core.h and is
@@ -22,6 +24,9 @@
 #include <freertos/task.h>
 
 #include "tracker_core.h"
+#ifdef ARM_TRACKER_PRETUNED
+#include "pretuned_sketch.h"
+#endif
 #include "web_ui.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -58,13 +63,20 @@ static const int PIN_MOTOR_PG = 21;         // servo converter power-good
 
 static const int PWM_BITS = 14;
 
-#ifdef ARM_TRACKER_ELBOW_STEP_US
+#if defined(ARM_TRACKER_PRETUNED)
+static const char* const SETTINGS_KEY = "pre";
+typedef at::PretunedController CoreType;
+#elif defined(ARM_TRACKER_ELBOW_STEP_US)
 static const char* const SETTINGS_KEY = "coarse";
+typedef at::Controller CoreType;
 #else
 static const char* const SETTINGS_KEY = "params";
+typedef at::Controller CoreType;
 #endif
 
-// Starting values (and factory-reset values) for this build.
+// Starting values (and factory-reset values) for this build. The pre-tuned
+// build takes its own from the sketch's constants instead (pretuned_sketch.h).
+#ifndef ARM_TRACKER_PRETUNED
 static at::Params variantDefaults() {
   at::Params p = at::defaultParams();
 #ifdef ARM_TRACKER_ELBOW_STEP_US
@@ -75,6 +87,7 @@ static at::Params variantDefaults() {
 #endif
   return p;
 }
+#endif
 
 struct FrameMsg {
   uint32_t tEnd;
@@ -87,14 +100,14 @@ struct Command {
   int j, m;
 };
 
-static at::Controller core;
+static CoreType core;
 static Adafruit_MLX90640 mlx;
 static QueueHandle_t frameQueue = nullptr, commandQueue = nullptr;
 
 // Everything shared between the control loop (core 1), the camera task and the
 // web server task (core 0). Copy in and out under shareLock; never hold it long.
 static portMUX_TYPE shareLock = portMUX_INITIALIZER_UNLOCKED;
-static char sharedStatus[1800];
+static char sharedStatus[2200];
 static at::Params sharedParams;
 static uint8_t sharedImage[at::ImgN];
 static bool sharedHaveImage = false;
@@ -104,6 +117,9 @@ static const char* volatile cameraState = "starting";
 static bool pwmAttached = false;
 static float feedbackMv[2] = {0.0f, 0.0f};
 static uint32_t lastTickAt = 0, lastPublishAt = 0, lastSaveTryAt = 0, loggedMessages = 0, publishedParams = 0;
+#ifdef ARM_TRACKER_PRETUNED
+static uint32_t savedOrientation = 0;
+#endif
 
 // ------------------------------------------------------------------- servos
 static bool interlockHealthy() {
@@ -245,10 +261,41 @@ struct StoredParams {
 };
 static const uint32_t STORE_MAGIC = 0x314B5441;  // "ATK1"
 
+#ifdef ARM_TRACKER_PRETUNED
+// The pre-tuned build also remembers which way round the camera and servos
+// turned out to be. Everything it has saved belongs to one set of sketch
+// constants: change a constant, re-flash, and it starts again from the sketch.
+struct StoredOrientation {
+  uint32_t magic;
+  at::Orientation orientation;
+};
+static const uint32_t ORIENT_MAGIC = 0x3154504F;  // "OPT1"
+static const char* const HASH_KEY = "prehash";
+static const char* const ORIENT_KEY = "preori";
+#endif
+
 static void loadSettings() {
   static StoredParams stored;
   Preferences prefs;
   if (!prefs.begin("armtracker", true)) return;  // first boot: nothing saved yet
+#ifdef ARM_TRACKER_PRETUNED
+  if (prefs.getUInt(HASH_KEY, 0) != sketchPretunedHash()) {
+    // Saved under different sketch constants: drop it all, so that nothing
+    // stale can come back once the new hash is written.
+    prefs.end();
+    if (prefs.begin("armtracker", false)) {
+      prefs.remove(SETTINGS_KEY);
+      prefs.remove(ORIENT_KEY);
+      prefs.putUInt(HASH_KEY, sketchPretunedHash());
+      prefs.end();
+    }
+    return;
+  }
+  StoredOrientation remembered;
+  if (prefs.getBytesLength(ORIENT_KEY) == sizeof remembered &&
+      prefs.getBytes(ORIENT_KEY, &remembered, sizeof remembered) == sizeof remembered && remembered.magic == ORIENT_MAGIC)
+    core.loadOrientation(remembered.orientation);
+#endif
   const bool ok = prefs.getBytesLength(SETTINGS_KEY) == sizeof stored &&
                   prefs.getBytes(SETTINGS_KEY, &stored, sizeof stored) == sizeof stored &&
                   stored.magic == STORE_MAGIC && stored.size == sizeof(at::Params) &&
@@ -266,10 +313,28 @@ static bool saveSettings() {
   stored.sum = at::checksum(stored.params);
   Preferences prefs;
   if (!prefs.begin("armtracker", false)) return false;
-  const bool ok = prefs.putBytes(SETTINGS_KEY, &stored, sizeof stored) == sizeof stored;
+  bool ok = prefs.putBytes(SETTINGS_KEY, &stored, sizeof stored) == sizeof stored;
+#ifdef ARM_TRACKER_PRETUNED
+  ok = ok && prefs.putUInt(HASH_KEY, sketchPretunedHash()) == sizeof(uint32_t);
+#endif
   prefs.end();
   return ok;
 }
+
+#ifdef ARM_TRACKER_PRETUNED
+static bool saveOrientation() {
+  StoredOrientation remembered;
+  memset(&remembered, 0, sizeof remembered);
+  remembered.magic = ORIENT_MAGIC;
+  remembered.orientation = core.orientation();
+  Preferences prefs;
+  if (!prefs.begin("armtracker", false)) return false;
+  const bool ok = prefs.putBytes(ORIENT_KEY, &remembered, sizeof remembered) == sizeof remembered &&
+                  prefs.putUInt(HASH_KEY, sketchPretunedHash()) == sizeof(uint32_t);
+  prefs.end();
+  return ok;
+}
+#endif
 
 // --------------------------------------------------------------- web server
 static esp_err_t reply(httpd_req_t* request, const char* type, const char* body, size_t length) {
@@ -398,7 +463,13 @@ static void dispatch(const Command& command) {
   else if (!strcmp(a, "aim")) core.setAim(command.x, command.y);
   else if (!strcmp(a, "aimhere")) core.aimAtSpot();
   else if (!strcmp(a, "set")) core.setParam(command.key, command.y);
+#ifdef ARM_TRACKER_PRETUNED
+  else if (!strcmp(a, "defaults")) { if (core.factoryReset()) core.forgetOrientation(); }
+  else if (!strcmp(a, "recheck")) core.recheck();
+  else if (!strcmp(a, "orient")) core.adjustOrientation(command.j);
+#else
   else if (!strcmp(a, "defaults")) core.factoryReset();
+#endif
 }
 
 // ---------------------------------------------------------------- publishing
@@ -449,8 +520,15 @@ void setup() {
   Serial.setTxTimeoutMs(0);
 #endif
 
+#ifdef ARM_TRACKER_PRETUNED
+  core.configure(sketchPretunedConfig(), sketchPretunedTuning());
+#else
   core.setDefaults(variantDefaults());
+#endif
   loadSettings();
+#ifdef ARM_TRACKER_PRETUNED
+  savedOrientation = core.orientationVersion();
+#endif
   publishParams();
   publishStatus();
 
@@ -526,6 +604,13 @@ void loop() {
     lastSaveTryAt = now;
     if (saveSettings()) core.clearDirty();
   }
+#ifdef ARM_TRACKER_PRETUNED
+  if (core.orientationVersion() != savedOrientation && core.atRest() && !core.busy() && now - lastSaveTryAt >= 1500) {
+    lastSaveTryAt = now;
+    const uint32_t version = core.orientationVersion();
+    if (saveOrientation()) savedOrientation = version;
+  }
+#endif
 
   delay(1);
 }

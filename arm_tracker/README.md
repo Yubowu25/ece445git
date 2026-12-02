@@ -9,6 +9,10 @@ time: no USB data, no UART adapter, no re-flashing to change a value.
 - Feedback wires: servo 1 on J11, servo 2 on J12.
 - Settings and calibration are stored in the board's flash and survive power
   cycles and re-flashing (keep **Erase All Flash Before Sketch Upload** disabled).
+- To skip the whole tuning procedure below, flash
+  [`../arm_tracker_pretuned`](../arm_tracker_pretuned/README.md) instead: it
+  takes the arm's geometry from numbers in its sketch and checks the camera and
+  servo directions by itself. Simulated only so far.
 
 ## Flash (once, from the laptop)
 

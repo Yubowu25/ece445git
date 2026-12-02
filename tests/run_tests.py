@@ -77,7 +77,8 @@ def main():
     compiler, env, msvc = compiler_environment()
     for source in ('test_tracking_core', 'test_tracking_motion', 'test_joint_feedback', 'test_tracking_firmware',
                    'test_tracking_s3', 'test_board_test_control', 'test_servo_tracker',
-                   'test_servo_tracker_quickstart', 'test_servo_tracker_direct', 'test_arm_tracker'):
+                   'test_servo_tracker_quickstart', 'test_servo_tracker_direct', 'test_arm_tracker',
+                   'test_arm_tracker_pretuned'):
         target = build_cpp(ROOT / 'tests' / (source + '.cpp'), source, compiler, env, msvc)
         subprocess.run([str(target)], cwd=ROOT, check=True)
     subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'], cwd=ROOT, check=True)

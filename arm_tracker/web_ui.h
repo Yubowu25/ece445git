@@ -89,7 +89,15 @@ code{background:#0d1014;padding:1px 5px;border-radius:4px}
   </section>
 
   <div class="col">
-    <details class="card" open>
+    <details class="card" id="ptcard" open style="display:none">
+      <summary>Pre-tuned arm (no calibration needed)</summary>
+      <div id="ptinfo" class="small"></div>
+      <div class="btns"><button id="bRecheck">Check the mounting again</button></div>
+      <div class="btns"><button class="ghost" data-or="0">Camera +90&deg;</button><button class="ghost" data-or="1">Mirror camera</button><button class="ghost" data-or="2">Reverse elbow</button><button class="ghost" data-or="3">Reverse base</button></div>
+      <div class="dim small" style="margin-top:6px">This build works out how the joints move the hot spot from the arm's geometry in the sketch. The first time it tracks, it hops each joint a little to check which way round the camera and servos are mounted, then remembers. The four buttons set that by hand instead. The numbered sections below are optional here: a probe saved in section 3 takes over from the built-in geometry until you clear it.</div>
+    </details>
+
+    <details class="card" id="jogcard" open>
       <summary>1 &middot; Jog and travel limits</summary>
       <div id="joghint" class="small"></div>
       <div id="joints"></div>
@@ -137,7 +145,7 @@ code{background:#0d1014;padding:1px 5px;border-radius:4px}
 <script>
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
-var X = null, S = null, pver = -1, mseq = -1, fails = 0, built = false, hist = [], timers = {};
+var X = null, S = null, pver = -1, mseq = -1, fails = 0, built = false, hist = [], timers = {}, ptShown = false;
 var NAMES = ['Base', 'Elbow'], SERVO = ['servo 2, J9', 'servo 1, J8'];
 var off = document.createElement('canvas'); off.width = 32; off.height = 24;
 var LUT = (function () {
@@ -228,7 +236,8 @@ function lamp(label, state) { return '<span class="lamp ' + (state === null ? ''
 
 function render() {
   var m = S.mode, cls = 'badge';
-  if (m === 'TRACK') cls += ' track'; else if (m === 'HOLD') cls += ' hold';
+  var pt = S.pt || null, checking = pt && pt.chk;
+  if (checking) cls += ' busy'; else if (m === 'TRACK') cls += ' track'; else if (m === 'HOLD') cls += ' hold';
   else if (m === 'FAULT') cls += ' fault'; else if (m === 'PROBE' || m === 'FEEDBACK CAL' || m === 'SYNC') cls += ' busy';
   $('mode').className = cls; $('mode').textContent = m;
 
@@ -241,8 +250,11 @@ function render() {
     else sub = 'release START';
     if (S.stop) sub += ' (last stop code ' + S.stop + ')';
   } else if (S.busy) sub = S.busy;
+  else if (pt && pt.st) sub = 'start-up test: moving both joints a little to prove they are free';
+  else if (checking) sub = S.tv ? 'checking which way the camera and servos face (' + pt.hops + ' hops): hold the iron still'
+                                : 'waiting for a hot spot (the mounting is checked first, with a few small hops)';
   else if (m === 'TRACK') sub = (S.spot === 'MOVING' ? 'moving to the iron' : S.spot === 'CENTRED' ? 'centred, resting' : 'waiting for a hot spot') + (S.atlim ? ' - at a travel limit' : '');
-  else if (m === 'RELAXED') sub = 'servo signal off';
+  else if (m === 'RELAXED') sub = pt && pt.nofb ? 'no joint feedback voltage: servos not driven' : 'servo signal off';
   $('sub').textContent = sub;
 
   if (S.mseq !== mseq) {
@@ -254,7 +266,8 @@ function render() {
 
   $('lamps').innerHTML = lamp('E-stop', !!S.es) + lamp('Motor power', !!S.pg) + lamp('Relay', !!S.rl) +
     lamp('Camera ' + fx(X.fps, 1) + ' fps', !!S.cam) + lamp('Feedback', S.fbok ? true : null) +
-    lamp('Probes ' + S.probes.length, S.probes.length ? true : null) +
+    (pt && !S.probes.length ? lamp(pt.ok ? 'Mounting checked' : 'Mounting unchecked', pt.ok ? true : null)
+                            : lamp('Probes ' + S.probes.length, S.probes.length ? true : null)) +
     (S.estep > 0 ? '<span class="lamp warn">Coarse elbow: ' + fx(S.estep, 0) + ' us jumps</span>' : '');
 
   $('spotline').innerHTML = S.tv
@@ -276,7 +289,23 @@ function render() {
     : '<span class="dim">Not calibrated yet. Raw now: base ' + fx(S.fbmv[0], 0) + ' mV, elbow ' + fx(S.fbmv[1], 0) + ' mV (about 0 until START powers the servos).</span>';
   $('probeinfo').innerHTML = S.probes.length ? '<ol>' + S.probes.map(function (p) {
     return '<li>at elbow ' + fx(p[1], 0) + ' us: base moves spot ' + fx(Math.hypot(p[2], p[4]), 3) + ' px/us, elbow ' + fx(Math.hypot(p[3], p[5]), 3) + ' px/us</li>';
-  }).join('') + '</ol>' : '<span class="dim">No probe yet: tracking is disabled until one is saved.</span>';
+  }).join('') + '</ol>' + (pt ? '<span class="dim">These probes are in use instead of the built-in geometry. Clear them to go back to it.</span>' : '')
+    : pt ? '<span class="dim">No probe saved, and none needed: tracking uses the built-in geometry.</span>'
+    : '<span class="dim">No probe yet: tracking is disabled until one is saved.</span>';
+  if (pt) {
+    if (!ptShown) { ptShown = true; $('ptcard').style.display = ''; $('jogcard').open = false; }
+    var state = pt.nofb ? 'No joint feedback voltage, so the servos are not driven. Check the green wires on J11 and J12.'
+      : S.probes.length ? 'Using the probes saved below instead of the built-in geometry.'
+      : checking ? 'Checking the mounting now: ' + pt.hops + ' hops so far. Hold the hot iron still in view.'
+      : pt.ok ? 'Mounting checked. Tracking uses the values below.'
+      : pt.auto ? 'Mounting not checked yet. It is checked the first time a hot spot is in view while tracking.'
+      : 'Self-check is switched off in the sketch: using its values as written.';
+    $('ptinfo').innerHTML = '<b>' + state + '</b><br>In use: CAMERA_ROTATION_DEG <span class="num">' + pt.rot + '</span>, CAMERA_MIRROR <span class="num">' + (pt.mir ? 'true' : 'false') +
+      '</span>, BASE_DIRECTION <span class="num">' + (pt.bdir > 0 ? '+1' : '-1') + '</span>, ELBOW_DIRECTION <span class="num">' + (pt.edir > 0 ? '+1' : '-1') +
+      '</span>, <span class="num">' + fx(pt.mm, 1) + '</span> mm per pixel. Arm straight at elbow <span class="num">' + fx(pt.str, 0) + '</span> us.' +
+      '<br>Travel in use: base <span class="num">' + fx(pt.slim[0], 0) + ' - ' + fx(pt.slim[1], 0) + '</span> us, elbow <span class="num">' + fx(pt.slim[2], 0) + ' - ' + fx(pt.slim[3], 0) + '</span> us.' +
+      (pt.fit !== null && pt.fit !== undefined ? '<br><span class="dim">Last check: best fit ' + fx(pt.fit, 2) + ', next best ' + fx(pt.alt, 2) + ' (0 = perfect).</span>' : '');
+  }
   $('saved').textContent = S.saved ? 'All settings saved on the board' : 'Saving when the arm is at rest...';
 
   drawView(); drawChart();
@@ -377,6 +406,12 @@ $('bClr').onclick = function () {
   twoTap($('bClr'), 'This deletes all saved probes; tracking stops until you probe again. Tap again to delete.', function () { send('a=clrprobes'); });
 };
 $('bAim').onclick = function () { send('a=aimhere'); };
+$('bRecheck').onclick = function () { send('a=recheck'); };
+Array.prototype.forEach.call(document.querySelectorAll('button[data-or]'), function (b) {
+  b.addEventListener('click', function () {
+    twoTap(b, 'This changes which way the arm believes the camera or a servo faces. If it is wrong the arm moves away from the iron: keep clear, then tap again.', function () { send('a=orient&j=' + b.dataset.or); });
+  });
+});
 $('bCentre').onclick = function () { send('a=aim&u=15.5&v=11.5'); };
 $('bReset').onclick = function () {
   twoTap($('bReset'), 'This erases limits, calibration, probes and tuning. Tap again to reset everything.', function () { send('a=defaults'); });

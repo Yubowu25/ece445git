@@ -274,10 +274,10 @@ inline const ParamInfo* paramTable(int* count) {
      &Params::zoneIn, 0.3f, 6.0f, 0.1f, 1.2f},
     {"speed", "Max speed", "us/s", "Motion",
      "Top joint speed. 100 us/s is 9 deg/s, roughly 5 cm/s at the hood for the elbow and up to 10 cm/s for the base.",
-     &Params::speed, 20.0f, 600.0f, 10.0f, 140.0f},
+     &Params::speed, 20.0f, 3000.0f, 10.0f, 140.0f},
     {"accel", "Acceleration", "us/s2", "Motion",
      "How quickly the arm speeds up and slows down. Lower = gentler starts and stops, less wobble.",
-     &Params::accel, 50.0f, 2000.0f, 10.0f, 350.0f},
+     &Params::accel, 50.0f, 20000.0f, 50.0f, 350.0f},
     {"response", "Approach gain", "1/s", "Motion",
      "How hard the last part of a move is driven. Lower = softer landing; higher = quicker but may overshoot.",
      &Params::response, 1.0f, 10.0f, 0.5f, 4.0f},
@@ -511,6 +511,9 @@ const int32_t FbSettleMs = 500;
 const int FbAvgTicks = 30;
 const float LagStepUs = 40.0f;
 const float StuckUs = 30.0f;         // command travel with no feedback change that means "against a stop"
+const int32_t StuckMs = 300;         // ... with this long since the command set off, for the servo to answer
+const float RefLagS = 0.15f;         // how far apart in time a command and its feedback reading may be
+const float SlowUsPerS = 180.0f;     // below this command speed that time difference does not matter
 const float RestShortUs = 10.0f;     // at rest, a joint this far short of its command is being held off it
 const float StuckBackoffUs = 40.0f;  // how far to retreat from where the joint stopped following
 
@@ -536,6 +539,7 @@ class Controller {
   Params P;
 
   Controller() { P = baseline_ = defaultParams(); resetState(); }
+  virtual ~Controller() {}
 
   // A sketch variant can start from (and factory-reset to) its own defaults.
   void setDefaults(const Params& params) {
@@ -618,7 +622,7 @@ class Controller {
     switch (mode_) {
       case ModeSync:
         if (msSince(now, modeSince_) >= SyncMs) {
-          if (P.autoTrack >= 0.5f && P.probeCount > 0) {
+          if (P.autoTrack >= 0.5f && calibrated()) {
             engage();
             mode_ = ModeTrack;
             resetTracking();
@@ -626,8 +630,7 @@ class Controller {
                         : "Tracking: no usable feedback, started from the park pose");
           } else {
             mode_ = ModeRelaxed;
-            say(P.probeCount > 0 ? "Armed, servos relaxed: press Track or Hold"
-                                 : "Armed, not calibrated yet: follow setup steps 1 to 3");
+            say("%s", calibrated() ? "Armed, servos relaxed: press Track or Hold" : notCalibratedText(true));
           }
         }
         break;
@@ -672,7 +675,7 @@ class Controller {
     if (!armed()) return refuse("Not armed: close the E-stop and press the physical START button");
     if (mode_ == ModeFault) return refuse("Clear the fault first");
     if (busy()) return refuse("Busy: wait for the current step to finish");
-    if (P.probeCount <= 0) return refuse("No probe saved yet: run step 3 first");
+    if (!calibrated()) return refuse(notCalibratedText(false));
     engage();
     mode_ = ModeTrack;
     resetTracking();
@@ -916,11 +919,32 @@ class Controller {
     }
     out.raw("]");
     out.raw(","); out.key("saved"); out.integer(!dirty_);
+    extraStatus(out);
     out.raw("}");
     return out.ok() ? out.size() : 0;
   }
 
- private:
+ protected:
+  // ---- hooks for a sketch variant built on this controller (see
+  // arm_tracker_pretuned/pretuned_core.h). The defaults are the probe-based
+  // behaviour of the normal sketch.
+  // True once the controller knows how the joints move the hot spot.
+  virtual bool calibrated() const { return P.probeCount > 0; }
+  virtual const char* notCalibratedText(bool atStart) const {
+    return atStart ? "Armed, not calibrated yet: follow setup steps 1 to 3" : "No probe saved yet: run step 3 first";
+  }
+  // Image Jacobian (px per us) with the elbow at this pulse.
+  virtual bool jacobianFor(float elbowUs, Mat2* out) const { return jacobianAt(P, elbowUs, out); }
+  // A joint stopped following its command. The command has already been
+  // backed off and the arm is at rest. Return true if that was dealt with;
+  // otherwise the controller drops to Hold and reports it.
+  virtual bool stuckHandled(int joint, float stoppedAtUs, float direction) {
+    (void)joint; (void)stoppedAtUs; (void)direction;
+    return false;
+  }
+  // Extra fields for the status JSON, each starting with a comma.
+  virtual void extraStatus(JsonOut& out) const { (void)out; }
+
   enum ProbePhase { ProbeBaseline, ProbeScout, ProbeMinus, ProbePlus, ProbeReturn };
 
   struct Sample {
@@ -931,6 +955,12 @@ class Controller {
   struct Follow {        // per-joint state for checkFollowing()
     float mv;            // lightly smoothed feedback, NAN until first sample
     float refCmd, refMv; // command and feedback when the feedback last moved
+    uint32_t refAt;      // and when that was
+    float refSpeed;      // how fast the command was changing then, us/s
+    float lastAt;        // command on the previous tick
+    float peak;          // fastest the command has gone since the anchor was set, us/s
+    bool departed;       // the command has moved on from the reference ...
+    uint32_t departAt;   // ... since then
     float anchorCmd, anchorMv, slope;  // mV per us learned from motion
     float noiseSq;       // running variance of the raw reading about f.mv
     float sum, sumSq;    // at-rest feedback statistics, relative to refMv
@@ -993,6 +1023,9 @@ class Controller {
     follow_[Base].mv = follow_[Elbow].mv = NAN;
     follow_[Base].slope = follow_[Elbow].slope = NAN;
     followRestTicks_ = 0;
+    followWait_ = false;
+    followSince_ = engagedAt_ = 0;
+    settleMv_[Base] = settleMv_[Elbow] = NAN;
     stopCode_ = 0;
     dirty_ = false;
     dirtyAt_ = 0;
@@ -1093,7 +1126,7 @@ class Controller {
     if (mode_ == ModeTrack) hold();
     // Before the first probe there is nothing to resume, so a stray second
     // press stays silent instead of putting a refusal on the page.
-    else if ((mode_ == ModeHold || mode_ == ModeRelaxed) && P.probeCount > 0) track();
+    else if ((mode_ == ModeHold || mode_ == ModeRelaxed) && calibrated()) track();
     else if (mode_ == ModeFault) clearFault();
   }
 
@@ -1114,17 +1147,40 @@ class Controller {
     stalling_ = false;
     follow_[Base].mv = follow_[Elbow].mv = NAN;
     followRestTicks_ = 0;
+    // Started from the park pose rather than the measured one: the arm may be
+    // swinging there right now. See followSettling().
+    followWait_ = !synced_;
+    followSince_ = engagedAt_ = now_;
+    settleMv_[Base] = settleMv_[Elbow] = NAN;
     engaged_ = true;
   }
 
-  V2 clampSoft(V2 q, bool* hit) const {
+  // After an engage that made the arm jump to the park pose, the feedback
+  // voltage is still travelling while the command stands still. Taking that as
+  // the reference would teach the follow check a nonsense mV-per-us figure and
+  // later make it call a healthy joint stuck. So it waits for the voltage to
+  // stop changing first.
+  bool followSettling(uint32_t now) {
+    if (!followWait_) return false;
+    bool steady = true;
+    for (int j = 0; j < 2; ++j) {
+      const float raw = in_.fbMv[j];
+      if (!isNum(raw) || raw < 40.0f) continue;
+      if (!isNum(settleMv_[j]) || std::fabs(raw - settleMv_[j]) > 6.0f) { settleMv_[j] = raw; steady = false; }
+    }
+    if (!steady) followSince_ = now;
+    if (msSince(now, followSince_) >= 300 || msSince(now, engagedAt_) >= 4000) followWait_ = false;
+    return followWait_;
+  }
+
+  virtual V2 clampSoft(V2 q, bool* hit) const {
     const V2 r = v2(clampf(q.x, P.minUs[Base], P.maxUs[Base]), clampf(q.y, P.minUs[Elbow], P.maxUs[Elbow]));
     if (hit) *hit = std::fabs(r.x - q.x) > 0.5f || std::fabs(r.y - q.y) > 0.5f;
     return r;
   }
 
   // Where the arm comes to rest if it starts braking now.
-  V2 stopPoint() const {
+  virtual V2 stopPoint() const {
     const float speed = norm(vel_);
     if (speed < 0.01f) return cmd_;
     return cmd_ + vel_ * (speed / maxf(P.accel, 1.0f));
@@ -1136,7 +1192,7 @@ class Controller {
   // ramps up at `accel`, cruises at `speed`, and eases in at half `accel` and
   // then exponentially. This is what makes the motion smooth: the servos never
   // see a step, only a pulse that changes a little every 10 ms.
-  void stepProfile(float dt) {
+  virtual void stepProfile(float dt) {
     const V2 delta = goal_ - cmd_;
     const float dist = norm(delta);
     if (dist < 0.25f && norm(vel_) < 3.0f) {
@@ -1163,7 +1219,7 @@ class Controller {
   // sent jumps of at least its step. The output waits until the smooth command
   // has moved a full step away, and when the goal is within two steps it jumps
   // straight there, so the last move is never a too-small one.
-  void updateOutput() {
+  virtual void updateOutput() {
     out_.x = cmd_.x;
     const float step = P.elbowStepUs;
     if (step <= 0.0f) { out_.y = cmd_.y; return; }
@@ -1224,6 +1280,7 @@ class Controller {
   // Either way: stop pushing, step back off the obstruction, hold, and say so.
   void checkFollowing(uint32_t now) {
     if (mode_ == ModeFbCal && cal_.phase == 2) return;  // the lag test steps the command on purpose
+    if (followSettling(now)) return;
     const V2 expected = historyAt(now - static_cast<uint32_t>(P.servoLagMs), false);
     // Where the command stood a little earlier still: a coarse joint's command
     // arrives as a jump, which must be given time to be answered.
@@ -1236,10 +1293,16 @@ class Controller {
       if (!isNum(raw) || raw < 40.0f) { f.mv = NAN; continue; }  // no feedback on this joint: nothing to go on
       if (!isNum(f.mv)) {
         f.mv = f.refMv = f.anchorMv = raw;
-        f.refCmd = f.anchorCmd = at;
+        f.refCmd = f.anchorCmd = f.lastAt = at;
+        f.refAt = now;
+        f.refSpeed = f.peak = 0.0f;
+        f.departed = false;
         f.sum = f.sumSq = 0.0f;
         f.n = 0;
       }
+      const float atSpeed = std::fabs(at - f.lastAt) * 100.0f;  // ticks are 10 ms
+      f.lastAt = at;
+      if (atSpeed > f.peak) f.peak = atSpeed;
       // Running estimate of the reading's own noise. Every threshold below is
       // scaled by it: a noisy ADC makes the check slower, never trigger-happy.
       f.noiseSq += 0.05f * ((raw - f.mv) * (raw - f.mv) - f.noiseSq);
@@ -1247,7 +1310,12 @@ class Controller {
       const float jitter = 0.4f * std::sqrt(f.noiseSq);  // what is left of the noise in f.mv
       const float k = P.fbValid >= 0.5f ? P.fbSlope[j] : f.slope;
       const bool haveSlope = isNum(k) && std::fabs(k) >= 0.05f;
-      if (std::fabs(at - f.anchorCmd) >= 40.0f) {
+      // mV per us, from how far the reading moved over a stretch of command.
+      // In mid-move the command and the reading are not from the same instant,
+      // and at speed that difference is a good part of a short move: a stretch
+      // driven fast only counts once the arm has come to rest at its end.
+      const bool settled = followRestTicks_ >= 30;
+      if (std::fabs(at - f.anchorCmd) >= 40.0f && (settled || f.peak < SlowUsPerS)) {
         // Learn only from a change that stands clear of the noise; with a
         // noisy reading that simply takes a longer stretch of travel.
         const bool clear = std::fabs(f.mv - f.anchorMv) >= 8.0f + 4.0f * jitter;
@@ -1255,19 +1323,27 @@ class Controller {
           const float seen = (f.mv - f.anchorMv) / (at - f.anchorCmd);
           f.slope = isNum(f.slope) ? f.slope + 0.3f * (seen - f.slope) : seen;
         }
-        if (clear || std::fabs(at - f.anchorCmd) >= 150.0f) {
+        if (clear || settled || std::fabs(at - f.anchorCmd) >= 150.0f) {
           f.anchorCmd = at;
           f.anchorMv = f.mv;
+          f.peak = 0.0f;
         }
       }
       if (std::fabs(f.mv - f.refMv) >= maxf(4.0f, 3.0f * jitter)) {  // joint is moving: this is the new reference
         f.refCmd = at;
         f.refMv = f.mv;
+        f.refAt = now;
+        f.refSpeed = atSpeed;
+        f.departed = false;
         f.sum = f.sumSq = 0.0f;
         f.n = 0;
         continue;
       }
       const float run = at - f.refCmd;  // command travel since the feedback last changed
+      if (!f.departed && std::fabs(run) > 5.0f) {
+        f.departed = true;
+        f.departAt = now;
+      }
       float missing = 0.0f;             // how much of that the joint did not make
       const float step = stepFor(j);
       // For a coarse joint only travel that is already 300 ms old counts.
@@ -1278,7 +1354,9 @@ class Controller {
       // A damaged servo may ignore a single jump, so a coarse joint is only
       // declared stuck after ignoring two.
       const float farEnough = maxf(maxf(StuckUs, 2.0f * step), (8.0f + 6.0f * jitter) / (haveSlope ? std::fabs(k) : 0.3f));
-      if (std::fabs(proven) >= farEnough && proven * run > 0.0f) {
+      // ... and given long enough: a fast move covers that distance before a
+      // loaded servo has had time to get going.
+      if (std::fabs(proven) >= farEnough && proven * run > 0.0f && f.departed && msSince(now, f.departAt) >= StuckMs) {
         missing = run;
       } else if (followRestTicks_ >= 40) {
         const float offset = raw - f.refMv;
@@ -1289,8 +1367,12 @@ class Controller {
             const float mean = f.sum / static_cast<float>(f.n);
             const float noiseUs = std::sqrt(maxf(0.0f, f.sumSq / static_cast<float>(f.n) - mean * mean)) / std::fabs(k);
             const float gap = run - mean / k;
+            // The reference was taken on the move, where command and reading
+            // are a few tens of milliseconds apart: the faster the command
+            // was going, the less the comparison can be trusted.
+            const float slack = RefLagS * f.refSpeed;
             // A damaged servo stops short of its jumps and may ignore one outright.
-            if (std::fabs(gap) >= maxf(maxf(RestShortUs, 2.0f * step), 2.0f * noiseUs) && gap * run > 0.0f) missing = gap;
+            if (std::fabs(gap) >= maxf(maxf(RestShortUs, 2.0f * step), 2.0f * noiseUs) + slack && gap * run > 0.0f) missing = gap;
           }
           f.sum = f.sumSq = 0.0f;
           f.n = 0;
@@ -1311,6 +1393,7 @@ class Controller {
       follow_[Base].mv = follow_[Elbow].mv = NAN;
       followRestTicks_ = 0;
       stalling_ = false;
+      if (stuckHandled(j, stoppedAt, direction)) return;
       mode_ = ModeHold;
       say("%s stopped following near %d us: end of its travel, or blocked. Backed off and holding. Set its %s limit before that point",
           j == Base ? "Base" : "Elbow", static_cast<int>(stoppedAt + 0.5f), direction > 0.0f ? "max" : "min");
@@ -1344,7 +1427,7 @@ class Controller {
     goal_ = stopPoint();
   }
 
-  void trackTick(uint32_t now) {
+  virtual void trackTick(uint32_t now) {
     if (spot_ == SpotWaiting) return;
     const bool lost = !cameraFresh_ || msSince(now, lastSeenAt_) > static_cast<int32_t>(P.lostMs);
     if (!lost) return;
@@ -1354,7 +1437,7 @@ class Controller {
     say(cameraFresh_ ? "Hot spot lost: holding position" : "Camera frames stopped: holding position");
   }
 
-  void trackFrame(uint32_t tEnd, const Blob& blob) {
+  virtual void trackFrame(uint32_t tEnd, const Blob& blob) {
     if (!blob.valid) { inCount_ = outCount_ = 0; return; }
     const V2 error = v2(blob.u - P.aimU, blob.v - P.aimV);
     const float radius = norm(error);
@@ -1368,7 +1451,7 @@ class Controller {
     const float lag = P.frameLagMs + (useFeedback ? 0.0f : P.servoLagMs);
     const V2 pose = historyAt(tEnd - static_cast<uint32_t>(lag), useFeedback);
     Mat2 J;
-    if (!jacobianAt(P, pose.y, &J)) return;
+    if (!jacobianFor(pose.y, &J)) return;
     V2 move = solveDamped(J, error, 0.02f) * -1.0f;
     const float moveSize = norm(move);
     if (moveSize > 600.0f) move = move * (600.0f / moveSize);
@@ -1781,6 +1864,9 @@ class Controller {
   uint32_t stallSince_;
   Follow follow_[2];
   int followRestTicks_;
+  bool followWait_;
+  uint32_t followSince_, engagedAt_;
+  float settleMv_[2];
   int stopCode_;
   bool dirty_;
   uint32_t dirtyAt_, paramVersion_, msgSeq_;

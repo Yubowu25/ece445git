@@ -1,6 +1,7 @@
 PORT ?= /dev/cu.usbmodemYOUR_PORT
 TRANSPORT ?= usb
-# SKETCH=arm_tracker_coarse_elbow builds the damaged-elbow-servo variant.
+# SKETCH=arm_tracker_coarse_elbow builds the damaged-elbow-servo variant,
+# SKETCH=arm_tracker_pretuned the pre-tuned one (no calibration).
 SKETCH ?= arm_tracker
 ARDUINO_CLI ?= arduino-cli
 ifeq ($(TRANSPORT),usb)
