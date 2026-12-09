@@ -46,3 +46,8 @@
 
 - Designed the new base, PCB, and E-stop mount
 - Tuned the PCB to the physical setup of the arm and visual location of the soldering iron resulting in accurate tracking of the hot tip
+
+# 2026-12-08
+
+- Final presentation
+- Final report writing and work
