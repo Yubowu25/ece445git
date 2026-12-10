@@ -34,7 +34,7 @@ Fall 2026
 - Design Review with the team.
 - Power budget (shared team result): with combined servo current 6 A at 6 V, buck efficiency 90%, and 3 W for other electronics, P_in = (6 * 6)/0.90 + 3 = 43 W, which fits the 15 V / 3 A = 45 W USB-C PD input.
 - Linear regulator comparison: dropping 15 V to 6 V at 2 A would dissipate (15 - 6) * 2 = 18 W in the regulator, so switching bucks were chosen for the servo and logic rails.
-- Servo decision: FEETECH FS5115M-FB (1.52 N·m stall at 6 V) with analog position feedback; estimated shoulder load 0.813 N·m, about 53% of stall.
+- Servo decision: FEETECH FS5115M-FB (1.52 N·m stall at 6 V) with analog position feedback [R1]; estimated shoulder load 0.813 N·m, about 53% of stall. Full arm geometry, torque, and power calculations are in the team design document [R6].
 
 ![System block diagram](images/system_block_diagram.png)
 
@@ -47,8 +47,8 @@ Figure: post-Design-Review system block diagram (shared team figure).
 # 2026-10-10
 
 - Objective: bring up the MCU toolchain and verify the thermal camera streams frames before starting mechanical design.
-- Set up the ESP32-C6-DevKitC-1 toolchain (arduino-cli + esp32 core, esptool) and flashed a hello sketch over native USB.
-- Wired the MLX90640 thermal camera over I2C (GPIO23/22) and got 32×24 frames streaming at 8 fps to a local web viewer: `thermal_cam/`.
+- Set up the ESP32-C6-DevKitC-1 toolchain (arduino-cli + esp32 core, esptool) [R3] and flashed a hello sketch over native USB.
+- Wired the MLX90640 thermal camera [R2] over I2C (GPIO23/22) and got 32×24 frames streaming at 8 fps to a local web viewer: `thermal_cam/`.
 - Data rate check: 32 x 24 = 768 pixels/frame, 2 bytes each, so 768 * 2 * 8 fps = ~12.3 kB/s — well within I2C fast-mode bandwidth.
 
 # 2026-10-13
@@ -60,6 +60,8 @@ Figure: post-Design-Review system block diagram (shared team figure).
 ![Prusa MK4 printing joint parts](images/prusa_mk4_printing.png)
 ![Initial joint and motor fitting](images/joint_motor_fitting_1.png)
 ![Initial joint and motor fitting, on link](images/joint_motor_fitting_2.png)
+
+Parts printed in PLA [R4]; links are 1 in. schedule 40 PVC pipe [R5].
 
 # 2026-10-14 — Breadboard Demo
 
@@ -148,7 +150,12 @@ Figure: post-Design-Review system block diagram (shared team figure).
 - Fully assembled the arm with all elements (head, base, joints, PCB, etc.).
 - Tuned the PCB to the physical setup of the arm and visual location of the soldering iron resulting in accurate tracking of the hot tip
 - Test: verified the arm tracks the iron's hot tip across the workspace after tuning. Tuning not actually successful nor accurate due to faulty elbow servo.
-- Ordered a replacement servo for the faulty one. Debugging pointed to the issue most likely being mechanical rather than signal integrity or software related.
+- Debugging the elbow servo:
+  - Symptom: the servo did not turn when given a command to turn, and got extremely hot when it did move.
+  - Tested the servo moving with and without the wire extensions — behavior unchanged, ruling out signal integrity through the extended wiring.
+  - Attached the servo to both servo ports on the PCB — the fault followed the servo to both ports, while the other servo worked fine. If software were the cause, switching the elbow servo onto the working servo's output port would have fixed it, so this ruled out software and the board's output channels.
+  - Conclusion: fault is internal to the servo itself (mechanical), not the wiring, board, or firmware.
+- Ordered an identical replacement FS5115M-FB [R1]. (The replacement worked perfectly with no software changes — see 11/30.)
 
 # 2026-11-19 — Mock Demo
 
@@ -174,6 +181,7 @@ Figure: post-Design-Review system block diagram (shared team figure).
 - Objective: finalize the firmware that accurately tracks the hot tip.
 - Programmed and tuned the pre-tuned arm firmware: `arm_tracker_pretuned/arm_tracker_pretuned.ino` on the `temptuning` branch. It bakes in the measured mounting values (camera rotation/mirror, mm per pixel, straight-elbow pulse width) so the arm tracks without a calibration pass on boot.
 - Verified on the bench through the web UI: spot held ~3 px from aim at ~230 °C peak, camera at 7.9 fps.
+- Final mounting constants baked into the pre-tuned firmware: camera rotation 180° with mirror, BASE_DIRECTION +1, ELBOW_DIRECTION +1, 8.1 mm per pixel, arm straight at elbow 1589 µs.
 
 ![FumeArm web UI in pre-tuned mode](images/fumearm_ui_pretuned.png)
 ![Firmware tuning bench setup](images/firmware_tuning_bench.png)
@@ -196,3 +204,12 @@ Figure: post-Design-Review system block diagram (shared team figure).
 - Objective: finish the final report.
 - Finalized my sections of the final report (mechanical design) and archived the final arm STL models in the repo.
 - Backfill and update on missing days in the notebook, also improving existing notebook entries with more updates.
+
+# References
+
+- **[R1]** FEETECH, *FS5115M-FB servo specification*; Pololu, *FEETECH High-Torque Servo FS5115M-FB with Position Feedback* (item 3443). [Specification](https://www.gotronic.fr/pj2-fs5115m-fb-specs-3236.pdf), [product page](https://www.pololu.com/product/3443).
+- **[R2]** Melexis, *MLX90640 32×24 IR Array* datasheet; Adafruit, *MLX90640 IR Thermal Camera Breakout – 55 Degree* (product 4407). [Datasheet](https://www.melexis.com/en/documents/documentation/datasheets/datasheet-mlx90640), [breakout](https://www.adafruit.com/product/4407).
+- **[R3]** Espressif Systems, *ESP32-C6-DevKitC-1 User Guide*. [User guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitc-1/user_guide.html).
+- **[R4]** Prusa Research, *PLA material guide* (parts printed on Prusa MK4 printers in the ECE open lab). [Material guide](https://help.prusa3d.com/article/pla_2062).
+- **[R5]** ASTM D1785, *Standard Specification for Poly(Vinyl Chloride) (PVC) Plastic Pipe, Schedules 40, 80, and 120* — 1 in. schedule 40 PVC used for the arm links. [Standard](https://www.astm.org/d1785-21.html).
+- **[R6]** Team 12, *ECE 445 Design Document: Two Servo PVC Arm* — arm geometry, torque, deflection, and power budget calculations. [Design document](<../../resources/ECE 445 Design Document_ Two Servo PVC Arm.pdf>).
