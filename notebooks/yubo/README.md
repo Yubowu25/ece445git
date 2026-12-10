@@ -414,6 +414,70 @@ Also checked why both D3 and D7 are on the input. D3 (SS14FL) clamps negative vo
 
 The board runs the camera and both servos now. Need to finish the feedback checks, measure E-stop timing, and find the cause of the START dropout.
 
+## 11/19 - Mock Demo
+
+**Objective:** demonstrate the current prototype and identify remaining work.
+
+Showed TA our project as it stands. My part was mainly discussing the PCB itself. Main work left on the project is to get the system wiring cleaned up and to iterate on the firmware, tracking algorithm tuning.
+
+## 11/30
+
+**Objective:** finalize and practice my mock presentation slides.
+
+Prepared for Mock Presentation. Mainly finalizing and practicing my 5 slides, focusing on the block diagram and PCB design (power + safety).
+
+## 12/1 - Mock Presentation
+
+**Objective:** give the mock presentation and record feedback.
+
+Gave the Mock Presentation. Main feedback is to tone down the technical side of things, since we ran out of time partway through our presentation. Also to stand more spaced out instead of cramming the podium, to do more audience engagement/eye contact instead of reading slides off of the laptop.
+
+## 12/4 - Final Demo
+
+**Objective:** finish wiring, test the arm and PCB, and demonstrate the system.
+
+Came into the lab after lunch to do final wiring clean-up and testing of the arm before the final demo. Mainly was making sure that everything worked as expected, setting up the demo space, and using some headshrink from the lab to make our wiring look cleaner.
+
+Also checked the Power and Safety subsystem requirements from our final report. We measured voltage with the lab multimeter at the PCB's built-in test points and used video playback to estimate the E-stop cutoff time.
+
+**Table 5:** final-demo PCB measurements.
+
+| Check | Recorded result |
+| --- | --- |
+| 15 V test point | 14.9 V |
+| 6 V test point | 6.01 V |
+| 3.3 V test point | 3.31 V |
+| E-stop cutoff at servo power output | The multimeter reading dropped below 0.1 V within 2 video frames (~0.0667 sec), timed using video playback. |
+| Restart after E-stop release | The servos stayed off after we released the E-stop and activated only after we pressed START again. |
+
+For the final demo, I mainly focused on explaining the PCB, since that was my main design responsibility.
+
+## 12/8 - Final Presentation
+
+**Objective:** deliver the final presentation and draft my report sections.
+
+In the morning, did some slide clean-up. We made sure to add all of our functional requirements, add more visuals/diagrams to the slides, and to cut down on the technical details. Did some practice as well.
+
+Came into the lab after lunch to do final practice runs, and then did the presentation. I focused on the same slides as the mock presentation, the overall block diagram and the PCB design.
+
+Wrote my sections of the final report. Mainly worked on Section 2.1 Design Procedure and Details of Power and Safety subsystem, also contributed PCB schematics to the appendix, as well as PCB specific details for the Sensing and Control subsystem.
+
+## 12/9 - Final Report
+
+**Objective:** finalize my report sections and proofread the team report.
+
+Finalized my parts of the final report. Did formatting checks, and proofread sections that my teammates wrote.
+
+## Project files
+
+- [Design document, October 2](<../../resources/ECE 445 Design Document_ Two Servo PVC Arm.pdf>)
+- [Individual progress report, November 4](<../../resources/Individual Progress Report.pdf>)
+- [Master BOM and purchasing information](<../../resources/ECE445_board_BOM - MASTER BOM.csv>)
+- [V4 schematic](../../resources/ECE445_mainboard_v4/board_v4.kicad_sch), [PCB](../../resources/ECE445_mainboard_v4/board_v4.kicad_pcb), [KiCad project](../../resources/ECE445_mainboard_v4/board_v4.kicad_pro), [Gerbers](../../resources/ECE445_mainboard_v4/team12_mainboard_v4_gerbers.zip)
+- [Power-path design review](../../resources/ECE445_mainboard_v4/design-review/power-path-review.md), [USB review](../../resources/ECE445_mainboard_v4/design-review/usb-data-path-review.md), [ESP32 startup review](../../resources/ECE445_mainboard_v4/design-review/esp32-startup-review.md)
+- [Diagnostic firmware](../../resources/ECE445_mainboard_v4/firmware/board_diagnostic/board_diagnostic.ino), [settings and test procedure](../../resources/ECE445_mainboard_v4/firmware/README.md)
+- [Progress-demo program reference](../../thermal_servo_demo/README.md)
+
 ## References
 
 <a id="r1"></a>
