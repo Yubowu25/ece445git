@@ -11,9 +11,9 @@
 **Objective.** Define the problem, sensing approach, and initial system requirements for the Team 12 project proposal (submitted September 18, 2026).
 
 **Design options and decisions.**
-- **Tip localization sensor:** Considered a visual-spectrum RGB camera vs. an IR thermal array. Rejected an RGB camera because ambient lighting, reflections, and nearby tools make soldering-iron tip segmentation unreliable and require higher resolution and compute on an ESP32. Selected the downward-looking **MLX90640** ($32 \times 24$ pixels, $55^\circ \times 35^\circ$ FOV, I²C) to detect the hot tip directly regardless of ambient lighting.
+- **Tip localization sensor:** Considered a visual-spectrum RGB camera vs. an IR thermal array. Rejected an RGB camera because ambient lighting, reflections, and nearby tools make soldering-iron tip segmentation unreliable and require higher resolution and compute on an ESP32. Selected the downward-looking **MLX90640** (32 × 24 pixels, 55° × 35° FOV, I²C) to detect the hot tip directly regardless of ambient lighting.
 - **Actuation:** Considered stepper-driven joints vs. hobby servos. Rejected steppers because they add mechanical complexity, weight, and PCB driver footprint. Selected a two-link SCARA-style arm driven by servos on vertical axes.
-- **Initial proposal scope:** Drafted initial targets of a $400 \times 300\,\mathrm{mm}$ workspace, a motorized height axis, and a particle-concentration comparison.
+- **Initial proposal scope:** Drafted initial targets of a 400 × 300 mm workspace, a motorized height axis, and a particle-concentration comparison.
 
 **Follow-up.** Refine workspace geometry, optical sizing, and control design for the Design Document.
 
@@ -33,17 +33,18 @@
 
 **Objective.** Complete the sensing, kinematics, and system-architecture sections of the Design Document (submitted October 2, 2026).
 
-**Design revisions.** Narrowed the planar workspace from $400 \times 300\,\mathrm{mm}$ to $250 \times 250\,\mathrm{mm}$, replaced motorized height control with manual height adjustment to cut moving mass and complexity, and specified two $250\,\mathrm{mm}$ links.
+**Design revisions.** Narrowed the planar workspace from 400 × 300 mm to 250 × 250 mm, replaced motorized height control with manual height adjustment to cut moving mass and complexity, and specified two 250 mm links.
 
 **Optical field-of-view calculation.** For the downward-looking MLX90640 mounted at height $h$ (mm) above a level workplane with horizontal FOV $\theta_h = 55^\circ$ and vertical FOV $\theta_v = 35^\circ$, the horizontal and vertical workplane spans $W$ (mm) and $H$ (mm) are:
 
-$$
-W = 2h\tan\!\left(\frac{55^\circ}{2}\right), \qquad
-H = 2h\tan\!\left(\frac{35^\circ}{2}\right).
-\tag{1}
-$$
+```math
+W = 2h\tan\left(\frac{55^\circ}{2}\right), \qquad
+H = 2h\tan\left(\frac{35^\circ}{2}\right).
+```
 
-At nominal height $h = 100\,\mathrm{mm}$, Equation (1) gives $W = 104.1\,\mathrm{mm}$ and $H = 63.1\,\mathrm{mm}$ ($\approx 3.25 \times 2.63\,\mathrm{mm/px}$ across $32 \times 24$ pixels), which comfortably encloses our $40 \times 40\,\mathrm{mm}$ acquisition test field.
+*Equation (1).*
+
+At nominal height h = 100 mm, Equation (1) gives W = 104.1 mm and H = 63.1 mm (≈ 3.25 × 2.63 mm/px across 32 × 24 pixels), which comfortably encloses our 40 × 40 mm acquisition test field.
 
 **Follow-up.** Prepare for Design Review next week.
 
@@ -64,23 +65,25 @@ At nominal height $h = 100\,\mathrm{mm}$, Equation (1) gives $W = 104.1\,\mathrm
 **Objective.** Present Team 12's design at Design Review and lock actuator, power, and safety specifications.
 
 **Design decisions and calculations.**
-- **Servos (35 kgf·cm open-loop vs. FS5115M-FB with feedback):** Replaced the planned $3.43\,\mathrm{N\cdot m}$ ($35\,\mathrm{kgf\cdot cm}$) open-loop servos with **FEETECH FS5115M-FB** servos ($1.52\,\mathrm{N\cdot m}$ / $15\,\mathrm{kgf\cdot cm}$ stall at $6\,\mathrm{V}$) to gain integrated analog potentiometer position feedback on the fourth wire. Under the design load case, the shoulder requires $0.813\,\mathrm{N\cdot m}$ ($53\%$ of stall) and the elbow $0.371\,\mathrm{N\cdot m}$ ($24\%$ of stall).
-- **Power (5 V USB-C vs. 15 V / 3 A USB-C PD + buck converters vs. linear regulators):** Because each servo can draw bursts above $3\,\mathrm{A}$ at $6\,\mathrm{V}$, the original $5\,\mathrm{V} / 3\,\mathrm{A}$ ($15\,\mathrm{W}$) input was insufficient. With combined servo current target $I_{\rm servo} = 6\,\mathrm{A}$ at $V_{\rm servo} = 6\,\mathrm{V}$, buck efficiency $\eta = 0.90$, and electronics allowance $P_{\rm electronics} = 3\,\mathrm{W}$:
+- **Servos (35 kgf·cm open-loop vs. FS5115M-FB with feedback):** Replaced the planned 3.43 N·m (35 kgf·cm) open-loop servos with **FEETECH FS5115M-FB** servos (1.52 N·m / 15 kgf·cm stall at 6 V) to gain integrated analog potentiometer position feedback on the fourth wire. Under the design load case, the shoulder requires 0.813 N·m (53% of stall) and the elbow 0.371 N·m (24% of stall).
+- **Power (5 V USB-C vs. 15 V / 3 A USB-C PD + buck converters vs. linear regulators):** Because each servo can draw bursts above 3 A at 6 V, the original 5 V / 3 A (15 W) input was insufficient. With combined servo current target I_servo = 6 A at V_servo = 6 V, buck efficiency η = 0.90, and electronics allowance P_electronics = 3 W:
 
-$$
-P_{\rm in} = \frac{V_{\rm servo} I_{\rm servo}}{\eta} + P_{\rm electronics}
-= \frac{6\,\mathrm{V} \times 6\,\mathrm{A}}{0.90} + 3\,\mathrm{W} = 43\,\mathrm{W}.
-\tag{2}
-$$
+```math
+P_{\text{in}} = \frac{V_{\text{servo}} I_{\text{servo}}}{\eta} + P_{\text{electronics}}
+= \frac{6\text{ }\mathrm{V} \times 6\text{ }\mathrm{A}}{0.90} + 3\text{ }\mathrm{W} = 43\text{ }\mathrm{W}.
+```
 
-A $15\,\mathrm{V} / 3\,\mathrm{A}$ ($45\,\mathrm{W}$) USB-C PD input meets this budget. Switching buck converters were chosen over linear regulators for the $6\,\mathrm{V}$ servo rail and $3.3\,\mathrm{V}$ logic rail, since a linear regulator dropping $15\,\mathrm{V}$ to $6\,\mathrm{V}$ at $I = 2\,\mathrm{A}$ would dissipate:
+*Equation (2).*
 
-$$
-P_{\rm loss} = (V_{\rm in} - V_{\rm out}) I = (15\,\mathrm{V} - 6\,\mathrm{V})(2\,\mathrm{A}) = 18\,\mathrm{W}.
-\tag{3}
-$$
+A 15 V / 3 A (45 W) USB-C PD input meets this budget. Switching buck converters were chosen over linear regulators for the 6 V servo rail and 3.3 V logic rail, since a linear regulator dropping 15 V to 6 V at I = 2 A would dissipate:
 
-- **Hardware E-stop:** Selected a normally closed E-stop loop interrupting the coil of a $6\,\mathrm{V}$ relay (`K1`) so servo power cuts off independently of firmware rather than relying on software PWM disable alone. Figure 1 summarizes the updated post-Design-Review system architecture.
+```math
+P_{\text{loss}} = (V_{\text{in}} - V_{\text{out}}) I = (15\text{ }\mathrm{V} - 6\text{ }\mathrm{V})(2\text{ }\mathrm{A}) = 18\text{ }\mathrm{W}.
+```
+
+*Equation (3).*
+
+- **Hardware E-stop:** Selected a normally closed E-stop loop interrupting the coil of a 6 V relay (`K1`) so servo power cuts off independently of firmware rather than relying on software PWM disable alone. Figure 1 summarizes the updated post-Design-Review system architecture.
 
 ![System block diagram](fig1_system_block_diagram.png)
 
@@ -124,7 +127,7 @@ $$
 
 ## 2026-10-16 — Initial thermal tracking firmware and weighted centroid
 
-**Objective.** Start implementing the thermal tracking firmware to segment a heated soldering iron and compute its centroid in $32 \times 24$ MLX90640 frames.
+**Objective.** Start implementing the thermal tracking firmware to segment a heated soldering iron and compute its centroid in 32 × 24 MLX90640 frames.
 
 **Work completed and algorithm pseudocode.** Began writing the hot-pixel segmentation and weighted-centroid detector so hotter tip pixels dominate the target estimate while ambient warming or stray warm objects are rejected:
 
@@ -151,10 +154,10 @@ FUNCTION detect_hot_tip(frame[768]):
 
 **Objective.** Implement the two-link planar inverse kinematics portion of the initial tracking firmware for the two-servo demo.
 
-**Work completed and verification calculation.** Implemented forward and inverse kinematics for equal link lengths $L_1 = L_2 = 250\,\mathrm{mm}$ covering the $250 \times 250\,\mathrm{mm}$ workspace ($x \in [150, 400]\,\mathrm{mm}$, $y \in [-125, 125]\,\mathrm{mm}$). Checked the far workspace corner $(x, y) = (400, 125)\,\mathrm{mm}$:
-- $c_2 = (400^2 + 125^2 - 250^2 - 250^2)/(2 \cdot 250 \cdot 250) = 0.405 \Rightarrow q_2 = 66.1^\circ$, $q_1 = -15.7^\circ$.
-- Across the full workspace, $q_2$ stays between $66^\circ$ and $145^\circ$, keeping at least $30^\circ$ clear of the $0^\circ$ straight-arm singularity.
-- Checked inlet error sensitivity $|\delta p| \le 500|\delta q_1| + 250|\delta q_2|$ (mm, with $\delta q_1, \delta q_2$ in rad): $\pm 0.5^\circ$ per joint yields up to $6.55\,\mathrm{mm}$ ($\approx 2\,\mathrm{px}$ at $\approx 3\,\mathrm{mm/px}$, inside HLR1's $3\,\mathrm{px}$ limit).
+**Work completed and verification calculation.** Implemented forward and inverse kinematics for equal link lengths L1 = L2 = 250 mm covering the 250 × 250 mm workspace (x ∈ [150, 400] mm, y ∈ [−125, 125] mm). Checked the far workspace corner (x, y) = (400, 125) mm:
+- $c_2 = (400^2 + 125^2 - 250^2 - 250^2)/(2 \cdot 250 \cdot 250) = 0.405 \Rightarrow q_2 = 66.1^\circ$, q1 = −15.7°.
+- Across the full workspace, $q_2$ stays between 66° and 145°, keeping at least 30° clear of the 0° straight-arm singularity.
+- Checked inlet error sensitivity $|\delta p| \le 500|\delta q_1| + 250|\delta q_2|$ (mm, with $\delta q_1, \delta q_2$ in rad): ±0.5° per joint yields up to 6.55 mm (≈ 2 px at ≈ 3 mm/px, inside HLR1's 3 px limit).
 
 **Follow-up.** Check end-to-end arm/firmware readiness ahead of the progress demo.
 
@@ -180,43 +183,47 @@ FUNCTION detect_hot_tip(frame[768]):
 
 *Figure 3. Signal flow in the November 2 development controller. The output gate controls whether the firmware drives the computed PWM targets.*
 
-I used a temperature threshold that adapts to the frame background. The detector evaluates connected regions above the threshold and rejects ambiguous or unsuitable blobs. For the selected blob $B$, hotter pixels receive more weight in the centroid $(u_c, v_c)$ (px), where $T_i$ ($^\circ\mathrm{C}$) is pixel temperature, $T_{\rm th}$ ($^\circ\mathrm{C}$) is the threshold, and $(u_i, v_i)$ (px) are column/row indices ($u \in [0,31]$, $v \in [0,23]$):
+I used a temperature threshold that adapts to the frame background. The detector evaluates connected regions above the threshold and rejects ambiguous or unsuitable blobs. For the selected blob $B$, hotter pixels receive more weight in the centroid $(u_c, v_c)$ (px), where $T_i$ (°C) is pixel temperature, $T_{\text{th}}$ (°C) is the threshold, and $(u_i, v_i)$ (px) are column/row indices ($u \in [0,31]$, $v \in [0,23]$):
 
-$$
-T_{\rm th}=\max(80\ ^\circ\mathrm{C},\,\operatorname{median}(T)+40\ ^\circ\mathrm{C}),\qquad
-(u_c,v_c)=\frac{\sum_{i\in B}(T_i-T_{\rm th})(u_i,v_i)}{\sum_{i\in B}(T_i-T_{\rm th})}.
-\tag{4}
-$$
+```math
+T_{\text{th}}=\max(80^\circ\text{C},\text{ }\operatorname{median}(T)+40^\circ\text{C}),\qquad
+(u_c,v_c)=\frac{\sum_{i\in B}(T_i-T_{\text{th}})(u_i,v_i)}{\sum_{i\in B}(T_i-T_{\text{th}})}.
+```
 
-The affine fit in Equation (5) maps raw pixel coordinates to a hood-relative displacement $(\Delta x, \Delta y)$ (mm), where $a, b, c, d$ ($\mathrm{mm/px}$) are scale/rotation terms and $(x_0, y_0)$ (mm) is the camera-to-inlet offset. The initial coefficients in firmware ($a = 104.1/32$, $d = 63.1/24$, $b = c = 0$) were preview values pending measurement on the mounted camera.
+*Equation (4).*
 
-$$
+The affine fit in Equation (5) maps raw pixel coordinates to a hood-relative displacement $(\Delta x, \Delta y)$ (mm), where $a, b, c, d$ (mm/px) are scale/rotation terms and $(x_0, y_0)$ (mm) is the camera-to-inlet offset. The initial coefficients in firmware ($a = 104.1/32$, $d = 63.1/24$, $b = c = 0$) were preview values pending measurement on the mounted camera.
+
+```math
 \begin{bmatrix}\Delta x\\\Delta y\end{bmatrix}
 =\begin{bmatrix}a&b\\c&d\end{bmatrix}
 \begin{bmatrix}u_c-15.5\\v_c-11.5\end{bmatrix}
 +\begin{bmatrix}x_0\\y_0\end{bmatrix}.
-\tag{5}
-$$
+```
 
-For the planar arm with joint-center link lengths $L_1 = L_2 = 250\,\mathrm{mm}$ and target position $(x, y)$ (mm), the law of cosines gives elbow angle $q_2$ (rad) and shoulder angle $q_1$ (rad) on the positive-elbow branch ($c_2 = \cos q_2$, $|c_2| \le 1$). At $(250, 250)\,\mathrm{mm}$, $q_1 = 0$ and $q_2 = \pi/2$ before hardware zero offsets.
+*Equation (5).*
 
-$$
+For the planar arm with joint-center link lengths L1 = L2 = 250 mm and target position $(x, y)$ (mm), the law of cosines gives elbow angle $q_2$ (rad) and shoulder angle $q_1$ (rad) on the positive-elbow branch ($c_2 = \cos q_2$, $|c_2| \le 1$). At (250, 250) mm, $q_1 = 0$ and $q_2 = \pi/2$ before hardware zero offsets.
+
+```math
 c_2=\frac{x^2+y^2-L_1^2-L_2^2}{2L_1L_2},\qquad
 q_2=\arccos c_2,\qquad
 q_1=\operatorname{atan2}(y,x)-\operatorname{atan2}(L_2\sin q_2,L_1+L_2c_2).
-\tag{6}
-$$
+```
+
+*Equation (6).*
 
 Each joint calibration takes two measured ADC-node voltages $V_a, V_b$ (mV, measured after the divider) and their corresponding physical joint angles $q_a, q_b$ (deg) to compute measured angle $q(V)$ for ADC reading $V$ (mV):
 
-$$
+```math
 q(V)=q_a+\frac{V-V_a}{V_b-V_a}(q_b-q_a).
-\tag{7}
-$$
+```
 
-The implementation enforces $V \in [50, 2200]\,\mathrm{mV}$, a $\pm 25\,\mathrm{mV}$ endpoint noise envelope, $|V_b - V_a| \ge 50\,\mathrm{mV}$, $|q_b - q_a| \ge 10^\circ$, and sample freshness $\le 100\,\mathrm{ms}$.
+*Equation (7).*
 
-The 50 Hz motion update uses the joint angles to rotate the calibrated camera offset into bench axes. It requests a velocity of $v = K_p e$ ($K_p = 2\,\mathrm{s}^{-1}$) and freezes inside a $3\,\mathrm{mm}$ deadband. The Cartesian request is limited to $60\,\mathrm{mm/s}$ and $100\,\mathrm{mm/s}^2$; joint commands are limited to $0.75\,\mathrm{rad/s}$ and $1.5\,\mathrm{rad/s}^2$.
+The implementation enforces V ∈ [50, 2200] mV, a ±25 mV endpoint noise envelope, |Vb − Va| ≥ 50 mV, |qb − qa| ≥ 10°, and sample freshness ≤ 100 ms.
+
+The 50 Hz motion update uses the joint angles to rotate the calibrated camera offset into bench axes. It requests a velocity of $v = K_p e$ (Kp = 2 s⁻¹) and freezes inside a 3 mm deadband. The Cartesian request is limited to 60 mm/s and 100 mm/s²; joint commands are limited to 0.75 rad/s and 1.5 rad/s².
 
 **Annotated code excerpt (adaptive detector).**
 - **Origin:** `Yubowu25/ece445git`, `thermal_cam/tracking_core.h` (commit `3ece635`, 2026-11-02).
@@ -300,13 +307,14 @@ I first issued fixed PWM commands to one detached servo on GPIO19, then tested t
 **Objective.** Solder components onto the mainboard v4 PCB.
 
 **Work completed and observations.**
-- **Expected rail targets (`board_v4`):** From the populated feedback dividers ($V_{\rm out} = V_{\rm ref}(1 + R_{\rm upper}/R_{\rm lower})$) on `U10` (`AP63200`, $V_{\rm ref} = 0.8\,\mathrm{V}$) and `U11` (`TPS56837`, $V_{\rm ref} = 0.6\,\mathrm{V}$), the expected bring-up rail voltages are:
+- **Expected rail targets (`board_v4`):** From the populated feedback dividers ($V_{\text{out}} = V_{\text{ref}}(1 + R_{\text{upper}}/R_{\text{lower}})$) on `U10` (`AP63200`, V_ref = 0.8 V) and `U11` (`TPS56837`, V_ref = 0.6 V), the expected bring-up rail voltages are:
 
-$$
-V_{\rm logic} = 0.8\,\mathrm{V}\left(1 + \frac{196\,\mathrm{k}\Omega}{62\,\mathrm{k}\Omega}\right) = 3.329\,\mathrm{V}, \qquad
-V_{\rm servo} = 0.6\,\mathrm{V}\left(1 + \frac{90.0\,\mathrm{k}\Omega}{10.0\,\mathrm{k}\Omega}\right) = 6.000\,\mathrm{V}.
-\tag{8}
-$$
+```math
+V_{\text{logic}} = 0.8\text{ }\mathrm{V}\left(1 + \frac{196\text{ }\text{k}\Omega}{62\text{ }\text{k}\Omega}\right) = 3.329\text{ }\mathrm{V}, \qquad
+V_{\text{servo}} = 0.6\text{ }\mathrm{V}\left(1 + \frac{90.0\text{ }\text{k}\Omega}{10.0\text{ }\text{k}\Omega}\right) = 6.000\text{ }\mathrm{V}.
+```
+
+*Equation (8).*
 
 - **What was tried:** Helped solder the surface-mount and through-hole components onto the mainboard v4 PCB and checked initial bring-up.
 - **What happened:** The board did not work after assembly.
@@ -403,22 +411,23 @@ if (!target || elapsed > 50) { pwm = false; timingTarget_ = false; return; }
 
 *Figure 9. Full assembled two-link arm clamped to the lab bench with the 250 × 250 mm printed test workspace, Weller soldering iron, fume hose, and E-stop enclosure used during HLR verification.*
 
-**Design changes from Design Document to final control firmware.** Earlier entries (11/02–11/18) left camera affine calibration, mechanical horn zeros, and loaded-arm accuracy as open uncertainties. On the assembled arm, joint sag and mounting offsets made fixed analytical calibration sensitive to alignment, so the final `arm_tracker` firmware replaced fixed affine-plus-IK control with a **measured image Jacobian** $J$ ($\mathrm{px/\mu s}$, measured during `PROBE` by stepping one joint at a time across up to four elbow pulse widths) and damped least-squares pulse-width updates ($\lambda = 0.02$, image error $e = z - z_a$ in px, $I$ the $2\times2$ identity matrix):
+**Design changes from Design Document to final control firmware.** Earlier entries (11/02–11/18) left camera affine calibration, mechanical horn zeros, and loaded-arm accuracy as open uncertainties. On the assembled arm, joint sag and mounting offsets made fixed analytical calibration sensitive to alignment, so the final `arm_tracker` firmware replaced fixed affine-plus-IK control with a **measured image Jacobian** $J$ (px/µs, measured during `PROBE` by stepping one joint at a time across up to four elbow pulse widths) and damped least-squares pulse-width updates ($\lambda = 0.02$, image error $e = z - z_a$ in px, $I$ the $2\times2$ identity matrix):
 
-$$
+```math
 \Delta p = -(J^\mathsf{T} J + \lambda I)^{-1} J^\mathsf{T} e.
-\tag{9}
-$$
+```
+
+*Equation (9).*
 
 The final sensing and motion parameters also evolved from the Design Document baseline:
-- **Detector:** switched from $\max(80\,^\circ\mathrm{C}, \operatorname{median} + 40\,^\circ\mathrm{C})$ to relative peak-above-background $A + b(P - A)$ ($70\,^\circ\mathrm{C}$ minimum peak $P$, background median $A$, $b = 0.50$, max 150 px) with a one-pixel rim included in the weighted centroid.
-- **Motion shaping & centering:** `10 ms` updates capped at $v_{\max} = 140\,\mu\mathrm{s/s}$, $a_{\max} = 350\,\mu\mathrm{s/s}^2$, $k = 4\,\mathrm{s}^{-1}$, with `1.2 px` inner / `3.0 px` outer hysteresis centering zones and delayed pose lookup (`90 ms` camera lag, `70 ms` servo lag) or calibrated feedback.
+- **Detector:** switched from max(80 °C, median + 40 °C) to relative peak-above-background $A + b(P - A)$ (70 °C minimum peak $P$, background median $A$, $b = 0.50$, max 150 px) with a one-pixel rim included in the weighted centroid.
+- **Motion shaping & centering:** `10 ms` updates capped at v_max = 140 µs/s, a_max = 350 µs/s², k = 4 s⁻¹, with `1.2 px` inner / `3.0 px` outer hysteresis centering zones and delayed pose lookup (`90 ms` camera lag, `70 ms` servo lag) or calibrated feedback.
 - **Joint supervision:** added persistent calibrated-feedback mismatch protection (`60 µs` for `800 ms`) that withdraws the relay permit and enters `FAULT`.
 
 **Remaining uncertainties and operating margins.** All three HLRs and supporting subsystem checks passed, leaving only quantified margins:
-- **Positioning margin:** `~2 px` settled error leaves `1 px` (`~3 mm`) margin against `HLR1` (`3 px`); $\pm 0.5^\circ$ of joint play shifts the inlet by up to $6.55\,\mathrm{mm}$, which the head-mounted thermal array observes and corrects in closed loop.
-- **Torque margin:** shoulder demand is $53\%$ of the FS5115M-FB $1.52\,\mathrm{N\cdot m}$ stall torque in the design load case ($36\%$ under the $140\,\mu\mathrm{s/s}$, $350\,\mu\mathrm{s/s}^2$ firmware limits), rising to $70\%$ ($1.06\,\mathrm{N\cdot m}$) under $1.0\,\mathrm{N}$ hose drag.
-- **Mechanical & optical bounds:** full-extension sag against the $\pm 4\,\mathrm{mm}$ design allowance (reduced by moving to metal servo horns), elbow travel over $66^\circ\text{–}145^\circ$, and FOV sensitivity to manual sensor height $h$.
+- **Positioning margin:** `~2 px` settled error leaves `1 px` (`~3 mm`) margin against `HLR1` (`3 px`); ±0.5° of joint play shifts the inlet by up to 6.55 mm, which the head-mounted thermal array observes and corrects in closed loop.
+- **Torque margin:** shoulder demand is 53% of the FS5115M-FB 1.52 N·m stall torque in the design load case (36% under the 140 µs/s, 350 µs/s² firmware limits), rising to 70% (1.06 N·m) under 1.0 N hose drag.
+- **Mechanical & optical bounds:** full-extension sag against the ±4 mm design allowance (reduced by moving to metal servo horns), elbow travel over 66°–145°, and FOV sensitivity to manual sensor height $h$.
 
 **Follow-up.** Present the working system at Final Demo.
 
@@ -428,7 +437,7 @@ The final sensing and motion parameters also evolved from the Design Document ba
 
 **Objective.** Complete the ECE 445 Final Demo with the assembled Automatic Solder Fume Extractor Positioning System.
 
-**Result.** Demonstrated live thermal tracking across the $250 \times 250\,\mathrm{mm}$ workspace, target-loss stopping, and hardware E-stop servo power cutoff. All three high-level requirements passed.
+**Result.** Demonstrated live thermal tracking across the 250 × 250 mm workspace, target-loss stopping, and hardware E-stop servo power cutoff. All three high-level requirements passed.
 
 **Follow-up.** Finish the final presentation slides and final report.
 
